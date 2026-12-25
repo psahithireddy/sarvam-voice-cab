@@ -14,6 +14,7 @@ from cab import (CANCEL_WORDS, DRAFT_MINUTES, MAX_MISSES, VEHICLES, Call, fare, 
 
 MAX_STEPS = 6  # model calls in one turn, so it can never loop
 KEEP = 40  # messages of the call that are sent back each turn
+FIRST_QUESTION = "Where do you want to go?"
 
 PROMPT = """You are on a phone call helping an elderly person book a cab. You see the whole call.
 Always reply in short, simple English, even though they speak another language (it is translated for them): one or two sentences, one question at a time.
@@ -93,7 +94,7 @@ class Agent:
         elif ride:
             opening = "You already have a ride. {} Do you need another one?".format(ride[1])
         else:
-            opening = "Where do you want to go?"
+            opening = FIRST_QUESTION
         self.d["history"].append({"role": "assistant", "content": opening})
         return opening
 

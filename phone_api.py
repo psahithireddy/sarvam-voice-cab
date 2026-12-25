@@ -3,20 +3,23 @@ these actions are reachable from outside, and only with the secret token.
 
     python3 phone_api.py      listens on http://localhost:8002
 
-The agent holds the conversation. This server still decides who is calling, which places and
-fares exist, and whether a ride may be booked or cancelled.
+The voice agent only passes on what the caller said and speaks the reply. The conversation is run
+by the same harness as the web app, so saved places, nicknames and booking checks all apply.
 """
 import hmac
 import json
 import secrets
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from agent import Agent
-from cab import HERE, Sarvam, env_key, search_map
+from agent import FIRST_QUESTION, Agent
+from cab import CANCEL_WORDS, HERE, Sarvam, env_key, norm, search_map
 from family import Accounts, phone
 
 PORT = 8002
 MAX_BODY = 20_000
+MAX_SAID = 500
+REPEAT_SECONDS = 4  # the same words again this soon are a resend, not a new turn
 UNKNOWN = "This number is not registered. Please ask your family to add it in the app."
 
 
@@ -26,88 +29,47 @@ class Phone:
         self.calls = {}  # call id -> Agent
 
     def open(self, caller, call_id):
-        """The Agent for this call, or None if the number is not registered."""
-        found = self.accounts.find(caller)
+        """Return (the Agent for this call, whether it is new), or (None, False) if unregistered."""
+        try:
+            found = self.accounts.find(caller)
+        except ValueError:  # no number, or not one: a test send or a withheld caller
+            found = None
         if not found:
-            return None, None
+            return None, False
         family, pid = found
         key = (pid, call_id or "")
         if key in self.calls:
-            return self.calls[key], None
+            return self.calls[key], False
         store = self.accounts.store(pid)
         store.on_message = lambda body: self.accounts.notify(family, pid, body)
         self.accounts.notify(family, pid, "Called from {}.".format(phone(caller)))
         agent = self.calls[key] = Agent(self.sarvam, store, self.search)
         while len(self.calls) > 50:
             self.calls.pop(next(iter(self.calls)))
-        return agent, {"name": self.accounts.parent_name(pid), "language": store.language(),
-                       "say": agent.start(), "facts": agent.facts()}
+        return agent, True
 
-    def handle(self, action, form):
-        agent, opening = self.open(form.get("caller"), form.get("call_id"))
+    def hear(self, form):
+        """One turn of the call: what the caller said goes in, the words to speak come out."""
+        agent, new = self.open(form.get("caller"), form.get("call_id"))
         if not agent:
             return {"known": False, "say": UNKNOWN}
-        if action == "start":
-            return dict(opening or {"say": "Where do you want to go?", "facts": agent.facts()}, known=True)
-        if action not in ACTIONS:
-            raise KeyError(action)
-        reply = ACTIONS[action](self, agent, {k: v for k, v in form.items() if v not in ("", None)})
-        agent.save()
-        return reply
-
-    def find_place(self, agent, form):
-        words = str(form.get("words") or form["query"])
-        args = {k: form[k] for k in ("query", "slot", "name", "generic", "days_ago_min", "days_ago_max")
-                if k in form}
-        agent.d["guess"] = None
-        result = agent.run_tool("find_place", json.dumps(dict(args, words=words)), words)
-        guess = agent.d["guess"]
-        if not guess:  # certain (already recorded), not found, or bad arguments
-            return {"say": result} if isinstance(result, str) else result
-        options = [{"place_id": i, "name": agent.store.places[i]["name"],
-                    "area": agent.store.places[i]["landmark"],
-                    "km_from_home": round(agent.store.distance("home", i))} for i in guess["queue"]]
-        return {"options": options,
-                "next": "Offer the first by name and area. When they agree, call set_trip with its place_id."}
-
-    def set_trip(self, agent, form):
-        args = {k: form[k] for k in ("drop_id", "pickup_id", "riders", "vehicle") if k in form}
-        return agent.run_tool("set_trip", json.dumps(args), "")
-
-    def read_back(self, agent, form):
-        result = agent.run_tool("read_back", "{}", "")
-        if isinstance(result, str):
-            return {"say": result, "next": "Say this exactly, then call book with what they answer."}
-        return result
-
-    def book(self, agent, form):
-        d, heard = agent.d, str(form.get("heard", ""))
-        if d["pending"] != "book" or d["quoted"] != agent.trip():
-            return {"booked": False, "next": "Call read_back first and wait for their answer."}
-        meaning = self.sarvam.understand(agent.store, "Should I book it?", heard)
-        changed = (meaning.get("drop") or meaning.get("pickup") or meaning.get("cancel")
-                   or (meaning.get("riders") and int(meaning["riders"]) != d["riders"])
-                   or (meaning.get("vehicle") and meaning["vehicle"] != d["vehicle"]))
-        if meaning.get("answer") != "yes" or changed:
-            return {"booked": False, "next": "That was not a clear yes. Ask again, or change the trip."}
-        return {"booked": True, "say": agent.book()}
-
-    def cancel(self, agent, form):
-        if agent.d["pending"] != "cancel":
-            return {"say": agent.cancel(), "next": "If this asks them to confirm, call cancel again with their answer."}
-        answer = self.sarvam.understand(agent.store, "Do you want to cancel the ride?",
-                                        str(form.get("heard", ""))).get("answer")
-        if answer in ("yes", "no"):
-            agent.d["pending"] = None
-        return {"say": agent.helper().cancel_ride(answer)}
-
-    def tell_family(self, agent, form):
-        agent.store.message(str(form["message"])[:300])
-        return {"sent": True}
-
-
-ACTIONS = {"find_place": Phone.find_place, "set_trip": Phone.set_trip, "read_back": Phone.read_back,
-           "book": Phone.book, "cancel": Phone.cancel, "tell_family": Phone.tell_family}
+        said = str(form.get("said") or "").strip()[:MAX_SAID]
+        last = getattr(agent, "answered", None)  # (said, answer, when)
+        if last and last[0] == said and time.monotonic() - last[2] < REPEAT_SECONDS:
+            print("repeat of {!r}".format(said))
+            return last[1]
+        waiting = False
+        if new:
+            # A cut call or a booked ride must be told to them before their words are acted on.
+            waiting = agent.start() != FIRST_QUESTION and not any(w in norm(said) for w in CANCEL_WORDS)
+        if said and not waiting:
+            english = agent.hear(said)
+        else:
+            english = agent.d["history"][-1]["content"]
+        answer = {"known": True, "say": self.sarvam.say(english, agent.store.language())}
+        agent.answered = (said, answer, time.monotonic())
+        print("said {!r} -> {!r}".format(said, answer["say"]))
+        return answer
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -128,7 +90,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "Bad request."})
         try:
             form = json.loads(self.rfile.read(size))
-            self.reply(200, self.server.phone.handle(self.path.strip("/"), form))
+            if self.path != "/hear":
+                return self.reply(404, {"error": "No such action."})
+            self.reply(200, self.server.phone.hear(form))
         except (KeyError, ValueError, TypeError, AttributeError):
             self.reply(400, {"error": "Bad request."})
         except Exception as error:

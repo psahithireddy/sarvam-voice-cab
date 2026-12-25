@@ -1,8 +1,9 @@
 # Connecting a real phone number (Sarvam voice agent)
 
-    Parent's phone -> Sarvam number -> Sarvam voice agent -> phone_api.py -> family app data
+    Parent's phone -> Sarvam number -> Sarvam voice agent -> phone_api.py -> harness + family data
 
-Not yet tried on a real call. Field names in Sarvam's dashboard may differ slightly.
+There are two agents on a call. Sarvam's only relays: it passes on what was heard and speaks the
+reply. Ours (`agent.py`) decides everything. Field names in Sarvam's dashboard may change.
 
 ## 1. Number
 
@@ -16,40 +17,67 @@ Deploy -> Phone Numbers -> Add Connection -> Rent from Sarvam (needs KYC). Buy o
 Only the phone actions are exposed, and each needs the token. The web app on port 8000 stays local.
 The quick tunnel's address changes on every restart, and this computer has to stay on.
 
-## 3. Tools
+## 3. Tool
 
-Each is an API tool: method POST, URL `<public address>/<name>`, auth type bearer with the value of
-`AGENT_TOKEN` from `.env`. Every body also has `"caller": @User Identifier` and
-`"call_id": @Interaction ID`.
+One API tool: name `hear`, run "During the conversation", method POST, URL `<public address>/hear`,
+auth type bearer with the value of `AGENT_TOKEN` from `.env`.
 
-| Tool | When | Other body fields |
-|---|---|---|
-| `start` | on start | none |
-| `find_place` | during call | `query` (English map search), `words` (their exact words), `slot` (`drop` or `pickup`), `name` (only if they said a proper name) |
-| `set_trip` | during call | `drop_id`, `pickup_id` (or `home`), `riders`, `vehicle` (`auto`, `car`, `large car`) |
-| `read_back` | during call | none |
-| `book` | during call | `heard` (their answer, exactly) |
-| `cancel` | during call | `heard` (empty the first time, then their answer) |
-| `tell_family` | during call | `message` |
+| Body field | Value |
+|---|---|
+| `caller` | @User Identifier |
+| `call_id` | @Interaction ID |
+| `said` | the agent fills it: the caller's latest words, exactly |
+
+Response template: `{{say}}`. **Without a template the agent never sees the reply** and makes things
+up. Under Advanced, set Max wait to 30 seconds.
 
 ## 4. Agent instructions
 
-    You are on a phone call helping an elderly person book a cab.
-    First call the start tool. If "known" is false, say the "say" text and end the call.
-    Speak the returned language, in short simple sentences, one question at a time.
-    When a tool returns "say", say it faithfully in their language. Follow "next".
+Greeting: `Namaste! This is your cab helper.`
 
-    Understand what they tell you before booking. Knee or bone pain -> search "orthopaedic hospital",
-    tooth -> "dental clinic", eyes -> "eye hospital", medicines -> "pharmacy". You are not a doctor.
-    For chest pain, trouble breathing, a bad fall, fainting or heavy bleeding, first tell them to call 108.
+    You are the voice of a cab helper on a phone call with an elderly person.
+    You do not decide anything yourself. Every time the caller speaks, including the first time,
+    call the hear tool with "said" set to their words, copied exactly, in their language.
+    Then speak the reply from the tool, faithfully and completely. Add nothing of your own.
+    Never name a place, fare, driver or time that is not in the latest reply, and never say a ride
+    is booked or cancelled unless the reply says so.
+    If the tool fails, say sorry, you could not hear properly, and ask them to say it again.
 
-    Use find_place for every new place, and set_trip each time they agree to something.
-    Never invent a place, fare or time. Never swap a place they named for a similar one.
-    Collect destination, number of people, pickup (ask "Should we pick you up from your home?")
-    and vehicle. Then call read_back, say it exactly, and call book with their answer.
-    Only say a ride is booked when book returns "booked": true.
+## 5. Put it on the number
+
+1. In the agent, open the version menu and **Commit agent**.
+2. Deploy -> Inbound calls -> Create inbound: pick the agent, the committed version and the number.
+
+To publish a later version: **Actions -> Pause**, **Actions -> Edit**, pick the version,
+**Update deployment**, then **Actions -> Resume**. The number does not answer while paused.
+
+## Status on 26 Dec 2026
+
+- A Hindi booking through `phone_api.py` with real Sarvam calls worked on a copy of the data, with
+  replies in 1-2 seconds. This did not go through the phone.
+- Two short real calls, neither reached a booking.
+  - First (seven separate tools, no response templates): the agent never saw our replies and made up
+    a hospital.
+  - Second (`hear`): the server got five requests two seconds apart for what the transcript showed
+    as one turn. The reply was muddled and the call ended.
+- Since then the server answers a resend of the same words within 4 seconds without a new turn.
+  **Not yet tried on a call.** Resends with different wording would still count.
+
+## Things that cost time
+
+- An empty response template means the agent only gets "Request completed successfully".
+- A tool set to "When the call starts" runs without the model.
+- Sarvam will not delete a tool the agent still refers to. An old `start` tool is left, switched off
+  with **Include in context**.
+
+## Other routes considered
+
+- Move the conversation into Sarvam's agent and keep only facts and booking checks here.
+- Rent a number directly from a telephony provider and stream the audio to our own server, leaving
+  one agent. This needs new audio code and has not been built.
 
 ## Limits
 
-- The server checks the answer passed in `heard` before booking, but the agent supplies that text.
+- The server decides from the words in `said`, but the agent supplies that text and speaks the reply,
+  so it could still misquote either one.
 - Rides are mock. No cab is booked.

@@ -100,23 +100,33 @@ Tests (no API calls):
 
 ## Real phone calls (in progress)
 
-`phone_api.py` lets a Sarvam voice agent use the same places, fares and booking checks on a real
-phone number. See [SARVAM_AGENT.md](SARVAM_AGENT.md). Not yet tried on a real call.
+A parent can ring a real number. A Sarvam voice agent hears them and speaks, and `phone_api.py`
+runs each turn through the same harness as the web app:
+
+    phone -> Sarvam number -> Sarvam agent -> hear tool -> phone_api.py -> harness -> spoken reply
+
+The caller's number loads their language, home, places and nicknames. Setup, what has been tested
+and what is still unreliable are in [SARVAM_AGENT.md](SARVAM_AGENT.md). A full booking has not
+yet been completed on a real call.
 
 ## Limits
 
 - Runs on one computer only. There is no hosted version.
 - Sign-in is for the demo, not real authentication. Do not reuse a real password.
-- There is no phone line: a call is simulated by entering the number. Notifications are not sent by SMS.
+- In the web app a call is simulated by entering the number. Notifications are not sent by SMS.
+- A real call passes through two agents (Sarvam's and ours), which can misquote or repeat a turn.
 - Stored data is not encrypted.
 - Fares use straight-line distance, not road distance.
-- Speech has been tested with computer-generated audio, not yet with real speakers.
+- Web app speech has been tested with computer-generated audio. Real speech has only had short
+  trial phone calls.
 
 ## Data and attribution
 
 - What you say goes to Sarvam. Place search words and a rough area around home go to
   OpenStreetMap, and to Google for kinds of place or when the free map has no match. Home addresses go to
-  OpenStreetMap when saved. Phone numbers stay on this computer.
+  OpenStreetMap when saved. Family phone numbers are stored on this computer. On a real call, Sarvam
+  sees the caller's number and speech and sends them to this computer through a Cloudflare tunnel,
+  and `phone_api.py` prints what was said and replied in its terminal.
 - Map data &copy; OpenStreetMap contributors. Backup place results from Google Maps.
 - Booked places are saved locally. Google limits storing Places data, so a real product
   should keep only the place ID.
