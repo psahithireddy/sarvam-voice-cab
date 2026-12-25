@@ -7,7 +7,7 @@ import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from cab import LANGUAGES, Call, Sarvam, Store
+from cab import LANGUAGES, Call, Sarvam, Store, search_map
 
 HERE = Path(__file__).parent
 PORT = 8000
@@ -36,8 +36,8 @@ def next_language(current, detected, heard):
 
 
 class Session:
-    def __init__(self, sarvam, store):
-        self.sarvam, self.store, self.call = sarvam, store, None
+    def __init__(self, sarvam, store, search=search_map):
+        self.sarvam, self.store, self.search, self.call = sarvam, store, search, None
 
     def reply(self, heard, english):
         language = self.language
@@ -47,7 +47,7 @@ class Session:
                 "done": self.call.done}
 
     def start(self):
-        self.call = Call(self.store)
+        self.call = Call(self.store, self.search)
         self.language = self.store.language()  # until we hear the parent speak
         return self.reply("", self.call.start())
 

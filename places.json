@@ -4,7 +4,6 @@
     {"id":"rao","name":"Dr. Rao Clinic","category":"doctor","landmark":"beside the Ram temple","x":2,"y":1,"nicknames":["sugar doctor"]},
     {"id":"vision","name":"Vision Eye Clinic","category":"eye doctor","landmark":"near the bus stand","x":3,"y":3,"nicknames":[]},
     {"id":"city","name":"City Hospital","category":"hospital","landmark":"next to the petrol bunk","x":5,"y":2,"nicknames":[]},
-    {"id":"kims","name":"KIMS Hospital","category":"hospital","landmark":"opposite the bus depot","x":6,"y":1,"nicknames":[]},
     {"id":"medplus","name":"Sri Medicals","category":"medical shop","landmark":"behind the post office","x":1,"y":2,"nicknames":[]},
     {"id":"temple","name":"Ram Temple","category":"temple","landmark":"on the main road","x":2,"y":0,"nicknames":["gudi","గుడి"]},
     {"id":"shiva","name":"Shiva Temple","category":"temple","landmark":"near the lake","x":4,"y":5,"nicknames":[]},

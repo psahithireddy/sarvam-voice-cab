@@ -10,7 +10,10 @@ import os
 import re
 import sqlite3
 import sys
+import urllib.parse
+import urllib.request
 import uuid
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -27,12 +30,33 @@ def norm(words):
     return " ".join(re.sub(r"[.,!?\"']", " ", (words or "").lower()).split())
 
 
+def search_map(query, area):
+    """Real places from OpenStreetMap. Only the place name and city are sent."""
+    url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
+        {"q": "{}, {}".format(query, area), "format": "jsonv2", "limit": 3,
+         "countrycodes": "in", "accept-language": "en"})
+    request = urllib.request.Request(url, headers={"User-Agent": "cab-voice-hackathon-demo"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        rows = json.load(response)
+    found = []
+    for row in rows:
+        parts = [x.strip() for x in row["display_name"].split(",")]
+        key = "map-{}".format(row["place_id"])
+        # Distances stay mock: the parent's home is not a real location.
+        found.append({"id": key, "name": parts[0], "category": row.get("type", ""),
+                      "landmark": "in " + ", ".join(parts[1:3]),
+                      "x": 3 + zlib.crc32(key.encode()) % 8, "y": 0, "nicknames": []})
+    return found
+
+
 class Store:
     def __init__(self, path=HERE / "cab.db"):
         self.db = sqlite3.connect(str(path))
         fresh = not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='trips'").fetchone()
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS profile(language TEXT);
+            CREATE TABLE IF NOT EXISTS area(name TEXT);
+            CREATE TABLE IF NOT EXISTS places(id TEXT PRIMARY KEY, body TEXT);
             CREATE TABLE IF NOT EXISTS trips(place TEXT, day TEXT);
             CREATE TABLE IF NOT EXISTS nicknames(words TEXT, place TEXT, source TEXT, UNIQUE(words, place));
             CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, body TEXT, updated TEXT);
@@ -47,6 +71,12 @@ class Store:
                 for words in p["nicknames"]:
                     self.db.execute("INSERT INTO nicknames VALUES(?,?,'family')", (norm(words), p["id"]))
         self.db.commit()
+        for (body,) in self.run("SELECT body FROM places"):
+            PLACES.setdefault(json.loads(body)["id"], json.loads(body))
+
+    def area(self):
+        rows = self.run("SELECT name FROM area")
+        return rows[0][0] if rows else "Hyderabad"
 
     def run(self, sql, *args):
         rows = self.db.execute(sql, args).fetchall()
@@ -62,6 +92,11 @@ class Store:
     def language(self):
         rows = self.run("SELECT language FROM profile")
         return rows[0][0] if rows else None
+
+    def known(self):
+        """The parent's saved places. Unconfirmed search results are not included."""
+        saved = {p for (p,) in self.run("SELECT id FROM places")}
+        return [i for i in PLACES if not i.startswith("map-") or i in saved]
 
     def visits(self, place, days=None):
         today = dt.date.today()
@@ -92,14 +127,14 @@ def resolve(store, mention):
         cands = named
     elif mention.get("name"):
         # A place called by name must really have that name. Never swap in a similar one.
-        cands = [p for p in PLACES if has_name(store, p, mention["name"])]
+        cands = [p for p in store.known() if has_name(store, p, mention["name"])]
         if not cands:
             return "unknown", None
     elif mention.get("generic"):
         # "hospital" means every saved hospital, even if the model listed only one.
         word = " {} ".format(norm(mention.get("words")))
-        cands += [i for i, p in PLACES.items()
-                  if i not in cands and word in " {} ".format(p["category"])]
+        cands += [i for i in store.known()
+                  if i not in cands and word in " {} ".format(PLACES[i]["category"])]
     days = mention.get("days_ago")
     if days:
         cands = [p for p in cands if store.visits(p, days)] or cands
@@ -124,10 +159,10 @@ def label(place):
 
 
 class Call:
-    def __init__(self, store):
-        self.store = store
+    def __init__(self, store, search=None):
+        self.store, self.search = store, search
         self.d = {"id": uuid.uuid4().hex, "slots": {}, "riders": None, "vehicle": None,
-                  "guess": None, "misses": 0, "stage": "talk"}
+                  "guess": None, "misses": 0, "stage": "talk", "found": {}}
         self.done = False
 
     def start(self):
@@ -137,6 +172,7 @@ class Call:
         saved = self.store.run("SELECT body FROM drafts WHERE updated>? ORDER BY updated DESC", limit)
         if saved:
             self.d = json.loads(saved[0][0])
+            PLACES.update(self.d.get("found", {}))
             self.d["resume_to"], self.d["stage"] = self.d["stage"], "resume"
             drop = self.d["slots"].get("drop")
             where = " to " + PLACES[drop["id"]]["name"] if drop else ""
@@ -167,7 +203,7 @@ class Call:
                 d["stage"] = d.pop("resume_to")
                 return self.next_question()
             self.store.run("DELETE FROM drafts WHERE id=?", d["id"])
-            self.__init__(self.store)
+            self.__init__(self.store, self.search)
             d, answer = self.d, None
             if not mentions:
                 return "All right. Where do you want to go?"
@@ -220,9 +256,19 @@ class Call:
             kind, result = resolve(self.store, mention)
             if kind == "unknown":
                 d["slots"].pop(slot, None)
+                found = self.look_up(mention)
+                if found:
+                    d["guess"], d["misses"] = {"slot": slot, "queue": found, "mention": mention}, 0
+                    continue
                 self.store.message("Please add this place: " + mention["words"])
                 return ("I do not have {} saved. I have asked your family to add it. "
                         "Please tell me another place.".format(mention["words"]))
+            if kind == "ask" and not result and not mention.get("generic"):
+                # Nothing saved fits these words, so try the map before guessing.
+                found = self.look_up(mention)
+                if found:
+                    d["guess"], d["misses"] = {"slot": slot, "queue": found, "mention": mention}, 0
+                    continue
             if kind == "ask":
                 queue = result or self.everywhere()
                 d["guess"] = {"slot": slot, "queue": queue, "mention": mention}
@@ -237,8 +283,22 @@ class Call:
             return "Where do you want to go?"
         return self.next_question()
 
+    def look_up(self, mention):
+        if not self.search:
+            return []
+        try:
+            for query in (mention.get("words"), mention.get("name")):
+                places = self.search(query, self.store.area()) if query else []
+                if places:
+                    for p in places:
+                        PLACES[p["id"]] = self.d["found"][p["id"]] = p
+                    return [p["id"] for p in places]
+        except (OSError, ValueError, KeyError) as error:
+            print("Map search failed:", type(error).__name__)
+        return []
+
     def everywhere(self):
-        return sorted((p for p in PLACES if p != "home"), key=self.store.visits, reverse=True)
+        return sorted((p for p in self.store.known() if p != "home"), key=self.store.visits, reverse=True)
 
     def fill(self, slot, place, mention):
         self.d["slots"][slot] = {"id": place, "words": mention.get("words"),
@@ -291,6 +351,9 @@ class Call:
             self.store.run("INSERT INTO trips VALUES(?,?)", drop["id"], str(dt.date.today()))
             self.store.message("Ride booked. " + details)
             for slot in d["slots"].values():
+                if slot["id"] in d["found"]:  # a new place the parent confirmed
+                    self.store.run("INSERT OR IGNORE INTO places VALUES(?,?)",
+                                   slot["id"], json.dumps(PLACES[slot["id"]]))
                 if slot["words"] and slot["learn"]:
                     self.store.run("INSERT OR IGNORE INTO nicknames VALUES(?,?,'learned')",
                                    norm(slot["words"]), slot["id"])
@@ -354,7 +417,8 @@ class Sarvam:
     def understand(self, store, question, said):
         places = "\n".join(json.dumps({"id": i, "name": p["name"], "category": p["category"],
                                        "landmark": p["landmark"], "nicknames": store.nicknames(i)},
-                                      ensure_ascii=False) for i, p in PLACES.items())
+                                      ensure_ascii=False)
+                           for i, p in ((i, PLACES[i]) for i in store.known()))
         text = self.chat(PROMPT + places, "Question asked: {}\nThey said: {}".format(question, said))
         found = re.search(r"\{.*\}", text, re.S)
         try:
@@ -393,13 +457,17 @@ def main():
         return family(store)
 
     if "--register" in sys.argv:
-        store.register((sys.argv[sys.argv.index("--register") + 1:] or [""])[0])
+        values = sys.argv[sys.argv.index("--register") + 1:]
+        store.register((values or [""])[0])
+        if len(values) > 1:
+            store.run("DELETE FROM area")
+            store.run("INSERT INTO area VALUES(?)", values[1])
         return print("Registered language:", store.language())
     language = store.language()
     if not language:
         raise SystemExit("Register the parent's language first: python3 cab.py --register te-IN")
 
-    sarvam, call = Sarvam(), Call(store)
+    sarvam, call = Sarvam(), Call(store, search_map)
     question = call.start()
     print("Assistant:", sarvam.say(question, language))
     print("(Type as the parent. 'cut' drops the call.)")

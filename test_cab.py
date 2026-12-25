@@ -45,11 +45,26 @@ class Rules(unittest.TestCase):
         reply = call.hear(said(drop=dict(place("Apollo Hospital", ["city"]), name="Apollo")))
         self.assertIn("do not have Apollo", reply)
         self.assertNotIn("drop", call.d["slots"])
-        self.assertIn("KIMS Hospital", call.hear(said(drop=dict(place("KIMS Hospital", ["city"]), name="KIMS"))))
+        self.assertIn("City Hospital", call.hear(said(drop=dict(place("City Hospital", ["city"]), name="City"))))
 
     def test_a_type_of_place_asks_between_all_of_them(self):
-        reply = Call(self.store).hear(said(drop=place("hospital", ["city"], True)))
+        reply = Call(self.store).hear(said(drop=place("temple", ["temple"], True)))
         self.assertIn("Is your destination", reply)
+
+    def test_new_place_is_searched_read_back_and_saved(self):
+        def search(query, area):
+            return [{"id": "map-1", "name": "Test Clinic", "category": "clinic",
+                     "landmark": "in Test Road", "x": 4, "y": 0, "nicknames": []}]
+        call = Call(self.store, search)
+        mention = dict(place("Test Clinic", []), name="Test")
+        self.assertIn("Test Clinic", call.hear(said(drop=mention)))
+        self.assertEqual(self.count("places"), 0)
+        call.hear(said("yes"))
+        call.hear(said(riders=2))
+        call.hear(said(vehicle="auto"))
+        call.hear(said("yes"))
+        self.assertEqual(self.count("places"), 1)
+        self.assertEqual(self.store.nickname_places("test clinic"), ["map-1"])
 
     def test_only_a_clean_yes_books(self):
         call, _ = self.to_confirm(place("BP doctor", ["rao"]))
