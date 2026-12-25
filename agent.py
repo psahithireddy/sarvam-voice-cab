@@ -10,7 +10,7 @@ import re
 import uuid
 
 from cab import (CANCEL_WORDS, DRAFT_MINUTES, MAX_MISSES, VEHICLES, Call, fare, label, norm,
-                 resolve, search_google, search_map)
+                 resolve, search_google, search_map, vehicle_said)
 
 MAX_STEPS = 6  # model calls in one turn, so it can never loop
 KEEP = 40  # messages of the call that are sent back each turn
@@ -126,6 +126,12 @@ class Agent:
         last = d["history"][-1]["content"] if d["history"] else ""
         meaning = self.sarvam.understand(self.store, last, said)
         answer = meaning.get("answer")
+        if meaning.get("cheapest") and not vehicle_said(said):
+            # Code knows the fares, so it picks. A change means it is read back before booking.
+            riders = int(meaning.get("riders") or d["riders"] or 1)
+            fits = [v for v, spec in VEHICLES.items() if spec[0] >= riders]  # cheapest first
+            if fits:
+                meaning["vehicle"] = fits[0]
         home = lambda m: bool(m) and norm(m.get("query")) in ("home", "my home")
         new_place = any(meaning.get(k) and not home(meaning[k]) for k in ("drop", "pickup"))
         cancel = meaning.get("cancel") or any(word in norm(said) for word in CANCEL_WORDS)

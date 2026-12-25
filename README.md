@@ -106,8 +106,8 @@ runs each turn through the same harness as the web app:
     phone -> Sarvam number -> Sarvam agent -> hear tool -> phone_api.py -> harness -> spoken reply
 
 The caller's number loads their language, home, places and nicknames. Setup, what has been tested
-and what is still unreliable are in [SARVAM_AGENT.md](SARVAM_AGENT.md). A full booking has not
-yet been completed on a real call.
+and what is still unreliable are in [SARVAM_AGENT.md](SARVAM_AGENT.md). Bookings have been
+completed on real calls, but the line is still rough.
 
 ## Limits
 

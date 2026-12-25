@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 import unittest
@@ -342,7 +343,7 @@ class PhoneLine(unittest.TestCase):
 
         self.accounts.save_parent("reddy", Families.AMMA, geocode)
         self.model = Fake()
-        return Phone(self.model, self.accounts, search)
+        return Phone(self.model, self.accounts, search, settle=0)
 
     def test_an_unknown_number_gets_nothing(self):
         reply = self.line().hear({"caller": "+919999999999", "said": "hello"})
@@ -374,6 +375,20 @@ class PhoneLine(unittest.TestCase):
         first = line.hear(call)
         self.assertEqual(line.hear(call), first)
         self.assertEqual(len(self.model.seen), 1)
+
+    def test_only_the_longest_piece_of_a_sentence_is_acted_on(self):
+        line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
+        line.settle = 0.5
+        self.model.moves = ["Where to?"]
+        replies = []
+        early = threading.Thread(target=lambda: replies.append(line.hear(dict(call, said="I want to go\u0964"))))
+        early.start()
+        time.sleep(0.1)
+        full = line.hear(dict(call, said="I want to go to the clinic"))
+        early.join(5)
+        self.assertEqual(replies, [full])
+        self.assertEqual(len(self.model.seen), 1)
+        self.assertEqual(self.model.seen[0][-1]["content"], "I want to go to the clinic")
 
     def test_the_server_needs_the_token(self):
         server = serve_phone(self.line(), "test-token", 0)
@@ -457,6 +472,19 @@ class Harness(Rules.__bases__[0]):
         self.model.moves = ["All right, three people."]
         agent.hear("yes, but three")
         self.assertEqual(self.count("bookings"), 0)
+
+    def test_asking_for_the_cheapest_changes_the_vehicle_and_reads_it_back(self):
+        agent = self.agent()
+        agent.start()
+        self.model.moves = [[("set_trip", {"drop_id": "rao", "pickup_id": "home", "riders": 1, "vehicle": "car"})],
+                            [("read_back", {})]]
+        agent.hear("doctor")
+        self.model.meaning = {"answer": "yes", "cheapest": True}
+        reply = agent.hear("any one, the cheapest")
+        self.assertIn("Vehicle: auto", reply)
+        self.assertEqual(self.count("bookings"), 0)
+        self.model.meaning = {"answer": "yes"}
+        self.assertIn("Your ride is booked", agent.hear("yes"))
 
     def test_a_yes_to_a_suggested_place_is_recorded_by_code(self):
         def search(query, area):

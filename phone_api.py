@@ -8,9 +8,11 @@ by the same harness as the web app, so saved places, nicknames and booking check
 """
 import hmac
 import json
+import re
 import secrets
+import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from agent import FIRST_QUESTION, Agent
 from cab import CANCEL_WORDS, HERE, Sarvam, env_key, norm, search_map
@@ -20,13 +22,22 @@ PORT = 8002
 MAX_BODY = 20_000
 MAX_SAID = 500
 REPEAT_SECONDS = 4  # the same words again this soon are a resend, not a new turn
+SETTLE_SECONDS = 1.5  # wait this long in case a longer version of the sentence follows
 UNKNOWN = "This number is not registered. Please ask your family to add it in the app."
 
 
+def extends(longer, shorter):
+    """True if longer is the same sentence as shorter, perhaps with more on the end."""
+    plain = lambda said: " ".join(re.sub("[\u0964\u0965]", " ", norm(said)).split())  # and Hindi full stops
+    return plain(longer).startswith(plain(shorter))
+
+
 class Phone:
-    def __init__(self, sarvam, accounts, search=search_map):
-        self.sarvam, self.accounts, self.search = sarvam, accounts, search
+    def __init__(self, sarvam, accounts, search=search_map, settle=SETTLE_SECONDS):
+        self.sarvam, self.accounts, self.search, self.settle = sarvam, accounts, search, settle
         self.calls = {}  # call id -> Agent
+        self.turns = {}  # (caller, call id) -> the requests seen on that call
+        self.ready = threading.Condition()  # also means only one turn is worked on at a time
 
     def open(self, caller, call_id):
         """Return (the Agent for this call, whether it is new), or (None, False) if unregistered."""
@@ -49,6 +60,26 @@ class Phone:
         return agent, True
 
     def hear(self, form):
+        """Sarvam can send a sentence in growing pieces, so only the longest one is acted on.
+
+        Every earlier piece gets the same answer as the longest.
+        """
+        said = str(form.get("said") or "")
+        with self.ready:
+            turn = self.turns.setdefault((str(form.get("caller")), str(form.get("call_id"))),
+                                         {"count": 0, "said": "", "done": 0, "answer": None})
+            turn["count"] += 1
+            mine, turn["said"] = turn["count"], said
+            self.ready.notify_all()
+            newer = self.ready.wait_for(lambda: turn["count"] != mine, self.settle)
+            if newer and extends(turn["said"], said) and self.ready.wait_for(lambda: turn["done"] > mine, 25):
+                print("skipped the shorter {!r}".format(said))
+                return turn["answer"]
+            turn["answer"], turn["done"] = self.take(form), mine
+            self.ready.notify_all()
+            return turn["answer"]
+
+    def take(self, form):
         """One turn of the call: what the caller said goes in, the words to speak come out."""
         agent, new = self.open(form.get("caller"), form.get("call_id"))
         if not agent:
@@ -101,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(phone_line, token, port=PORT):
-    server = HTTPServer(("127.0.0.1", port), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.phone, server.token = phone_line, token
     return server
 

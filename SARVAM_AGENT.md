@@ -55,13 +55,18 @@ To publish a later version: **Actions -> Pause**, **Actions -> Edit**, pick the 
 
 - A Hindi booking through `phone_api.py` with real Sarvam calls worked on a copy of the data, with
   replies in 1-2 seconds. This did not go through the phone.
-- Two short real calls, neither reached a booking.
+- The first two real calls were short and neither reached a booking.
   - First (seven separate tools, no response templates): the agent never saw our replies and made up
     a hospital.
   - Second (`hear`): the server got five requests two seconds apart for what the transcript showed
     as one turn. The reply was muddled and the call ended.
-- Since then the server answers a resend of the same words within 4 seconds without a new turn.
-  **Not yet tried on a call.** Resends with different wording would still count.
+- Later calls that night, with the 4-second resend check in place, completed two bookings.
+  They showed two problems:
+  - Sarvam sent one sentence in growing pieces. The server now waits 1.5 seconds and acts only on
+    the longest. Pieces further apart still count as separate turns.
+  - Asking for the cheapest option at the read-back booked the car already quoted. Code now picks
+    the cheapest vehicle that fits and reads the trip back before booking.
+- **Neither of those two fixes has been tried on a call.**
 
 ## Things that cost time
 

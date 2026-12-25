@@ -27,6 +27,8 @@ DRAFT_MINUTES = 15
 MAX_MISSES = 3
 # Checked in code too, so a cancel request is never missed by the model.
 CANCEL_WORDS = ("cancel", "క్యాన్సిల్", "కాన్సల్", "రద్దు", "कैंसल", "रद्द")
+# Asking for the cheapest one picks the vehicle, so code must not miss it either.
+CHEAP_WORDS = ("cheap", "चीप", "सस्त", "ਚੀਪ", "ਸਸਤ", "చీప్")
 
 
 def norm(words):
@@ -537,7 +539,7 @@ PROMPT = """Extract information from ONE sentence spoken by an elderly person bo
 Extract only what is in that sentence. The question they were asked is context only: never copy anything from it.
 Reply with JSON only:
 {"answer": "yes"|"no"|"unknown"|null, "drop": mention|null, "pickup": mention|null,
- "riders": number|null, "vehicle": "auto"|"car"|"large car"|null, "cancel": bool}
+ "riders": number|null, "vehicle": "auto"|"car"|"large car"|null, "cancel": bool, "cheapest": bool}
 mention = {"words": string, "query": string, "name": string|null, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
 Rules:
 - drop: wherever they want to go. Any sentence naming or describing a destination MUST have a drop.
@@ -552,6 +554,7 @@ Rules:
 - places: EVERY id that could fit, by name, category, nicknames or landmark. All doctors for "doctor", including eye doctors. Do not choose between them.
 - answer: "yes" only if the sentence itself agrees. "no" if it refuses or says wait. "unknown" only if they say they do not know. Otherwise null.
 - cancel: true if they ask to cancel or stop the ride or booking.
+- cheapest: true if they want the cheapest or a cheaper vehicle.
 - riders counts the speaker. "iddaram" and "do log" are 2.
 Examples:
 "monna poina doctor daggariki vellali" -> {"answer":null,"drop":{"words":"doctor","query":"doctor","name":null,"generic":true,"days_ago":[1,5],"places":[]},"pickup":null,"riders":null,"vehicle":null}
@@ -581,6 +584,8 @@ def grounded(meaning, said):
     """Ignore any place the model reports that the parent did not actually say."""
     if any(word in norm(said) for word in CANCEL_WORDS):
         meaning["cancel"] = True
+    if any(word in norm(said) for word in CHEAP_WORDS):
+        meaning["cheapest"] = True
     meaning["vehicle"] = vehicle_said(said) or meaning.get("vehicle")
     for slot in ("pickup", "drop"):
         mention = meaning.get(slot)
