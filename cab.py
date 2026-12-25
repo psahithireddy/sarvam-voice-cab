@@ -1,0 +1,382 @@
+"""Typed demo of the voice cab booking flow. All rides, places and fares are mock.
+
+Code controls the steps and the memory. Sarvam 105B only reads what was said,
+and Sarvam Translate words the replies. Storage is not encrypted yet.
+"""
+import datetime as dt
+import json
+import math
+import os
+import re
+import sqlite3
+import sys
+import uuid
+from pathlib import Path
+
+HERE = Path(__file__).parent
+DATA = json.loads((HERE / "places.json").read_text())
+PLACES = {p["id"]: p for p in DATA["places"]}
+# name: (seats, base fare, fare per km)
+VEHICLES = {"auto": (3, 30, 15), "car": (4, 60, 20), "large car": (6, 90, 28)}
+DRAFT_MINUTES = 15
+MAX_MISSES = 3
+
+
+def norm(words):
+    return " ".join(re.sub(r"[.,!?\"']", " ", (words or "").lower()).split())
+
+
+class Store:
+    def __init__(self, path=HERE / "cab.db"):
+        self.db = sqlite3.connect(str(path))
+        fresh = not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='trips'").fetchone()
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS trips(place TEXT, day TEXT);
+            CREATE TABLE IF NOT EXISTS nicknames(words TEXT, place TEXT, source TEXT, UNIQUE(words, place));
+            CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, body TEXT, updated TEXT);
+            CREATE TABLE IF NOT EXISTS bookings(draft_id TEXT UNIQUE, details TEXT, created TEXT);
+            CREATE TABLE IF NOT EXISTS messages(body TEXT, created TEXT);
+        """)
+        if fresh:
+            today = dt.date.today()
+            for place, ago in DATA["trips_days_ago"]:
+                self.db.execute("INSERT INTO trips VALUES(?,?)", (place, str(today - dt.timedelta(ago))))
+            for p in PLACES.values():
+                for words in p["nicknames"]:
+                    self.db.execute("INSERT INTO nicknames VALUES(?,?,'family')", (norm(words), p["id"]))
+        self.db.commit()
+
+    def run(self, sql, *args):
+        rows = self.db.execute(sql, args).fetchall()
+        self.db.commit()
+        return rows
+
+    def visits(self, place, days=None):
+        today = dt.date.today()
+        ages = [(today - dt.date.fromisoformat(d)).days
+                for (d,) in self.run("SELECT day FROM trips WHERE place=?", place)]
+        return len([a for a in ages if not days or days[0] <= a <= days[1]])
+
+    def nickname_places(self, words):
+        return [p for (p,) in self.run("SELECT place FROM nicknames WHERE words=?", norm(words))]
+
+    def nicknames(self, place):
+        return [w for (w,) in self.run("SELECT words FROM nicknames WHERE place=?", place)]
+
+    def message(self, body):
+        self.run("INSERT INTO messages VALUES(?,?)", body, str(dt.datetime.now()))
+
+
+def resolve(store, mention):
+    """Return ('sure' | 'likely', place_id) or ('ask', [candidate ids])."""
+    cands = [p for p in mention.get("places") or [] if p in PLACES]
+    named = store.nickname_places(mention.get("words"))
+    if named:
+        cands = named
+    days = mention.get("days_ago")
+    if days:
+        cands = [p for p in cands if store.visits(p, days)] or cands
+    if len(cands) == 1:
+        return "sure", cands[0]
+    ranked = sorted(cands, key=store.visits, reverse=True)
+    if len(ranked) > 1:
+        first, second = store.visits(ranked[0]), store.visits(ranked[1])
+        if first >= 2 and first >= 2 * second:
+            return "likely", ranked[0]
+    return "ask", ranked
+
+
+def fare(vehicle, a, b):
+    km = max(1, math.dist((PLACES[a]["x"], PLACES[a]["y"]), (PLACES[b]["x"], PLACES[b]["y"])))
+    _, base, per_km = VEHICLES[vehicle]
+    return int(round(base + per_km * km))
+
+
+def label(place):
+    return "{} ({})".format(PLACES[place]["name"], PLACES[place]["landmark"])
+
+
+class Call:
+    def __init__(self, store):
+        self.store = store
+        self.d = {"id": uuid.uuid4().hex, "slots": {}, "riders": None, "vehicle": None,
+                  "guess": None, "misses": 0, "stage": "talk"}
+        self.done = False
+
+    def start(self):
+        recent = str(dt.datetime.now() - dt.timedelta(hours=2))
+        ride = self.store.run("SELECT details FROM bookings WHERE created>? ORDER BY created DESC", recent)
+        limit = str(dt.datetime.now() - dt.timedelta(minutes=DRAFT_MINUTES))
+        saved = self.store.run("SELECT body FROM drafts WHERE updated>? ORDER BY updated DESC", limit)
+        if saved:
+            self.d = json.loads(saved[0][0])
+            self.d["resume_to"], self.d["stage"] = self.d["stage"], "resume"
+            drop = self.d["slots"].get("drop")
+            where = " to " + PLACES[drop["id"]]["name"] if drop else ""
+            return "Your last call was cut. Shall we continue your trip{}?".format(where)
+        if ride:
+            return "You already have a ride. {} Do you need another one?".format(ride[0][0])
+        return "Where do you want to go?"
+
+    def save(self):
+        if self.done:
+            self.store.run("DELETE FROM drafts WHERE id=?", self.d["id"])
+        else:
+            self.store.run("INSERT OR REPLACE INTO drafts VALUES(?,?,?)",
+                           self.d["id"], json.dumps(self.d), str(dt.datetime.now()))
+
+    def hear(self, u):
+        """u is the structured meaning of one thing the parent said."""
+        reply = self._hear(u)
+        self.save()
+        return reply
+
+    def _hear(self, u):
+        d, answer = self.d, u.get("answer")
+        mentions = {k: u[k] for k in ("pickup", "drop") if u.get(k)}
+
+        if d["stage"] == "resume":
+            if answer == "yes":
+                d["stage"] = d.pop("resume_to")
+                return self.next_question()
+            self.store.run("DELETE FROM drafts WHERE id=?", d["id"])
+            self.__init__(self.store)
+            d, answer = self.d, None
+            if not mentions:
+                return "All right. Where do you want to go?"
+
+        # Repeating what is already agreed is not a change.
+        changed = bool(mentions
+                       or (u.get("riders") and int(u["riders"]) != d["riders"])
+                       or (u.get("vehicle") and u["vehicle"] != d["vehicle"]))
+
+        if d["stage"] == "confirm":
+            # Only a clean yes books. A yes that also changes something is read back again.
+            if answer == "yes" and not changed:
+                return self.book()
+            if answer == "no" and not changed:
+                slot = d["slots"].pop("drop")
+                if slot.get("words"):
+                    self.store.run("DELETE FROM nicknames WHERE words=? AND place=? AND source='learned'",
+                                   norm(slot["words"]), slot["id"])
+                d["stage"] = "talk"
+                return "I have not booked anything. Where do you want to go?"
+            if not changed:
+                return self.next_question()
+            d["stage"] = "talk"
+        elif answer == "no" and not changed and not d["guess"] and "drop" in d["slots"] and not d["riders"]:
+            # They rejected the place we assumed: ask by landmark instead.
+            wrong = d["slots"].pop("drop")["id"]
+            d["guess"] = {"slot": "drop", "queue": [x for x in self.everywhere() if x != wrong], "mention": {}}
+            return self.ask_guess()
+
+        if d["guess"] and not mentions:
+            guess = d["guess"]
+            if answer == "yes":
+                self.fill(guess["slot"], guess["queue"][0], guess["mention"])
+                return self.next_question()
+            if answer in ("no", "unknown"):
+                guess["queue"].pop(0)
+                d["misses"] += 1
+                if d["misses"] >= MAX_MISSES or not guess["queue"]:
+                    return self.give_up()
+                return self.ask_guess()
+            return self.ask_guess()
+
+        if u.get("riders"):
+            d["riders"], d["vehicle"] = int(u["riders"]), None
+        if u.get("vehicle") in VEHICLES:
+            d["vehicle"] = u["vehicle"]
+
+        for slot, mention in mentions.items():
+            d["guess"] = None
+            kind, result = resolve(self.store, mention)
+            if kind == "ask":
+                queue = result or self.everywhere()
+                d["guess"] = {"slot": slot, "queue": queue, "mention": mention}
+            else:
+                self.fill(slot, result, mention)
+        if d["guess"]:
+            return self.ask_guess()
+        if not changed and "drop" not in d["slots"]:
+            if answer == "unknown":
+                d["guess"] = {"slot": "drop", "queue": self.everywhere(), "mention": {}}
+                return self.ask_guess()
+            return "Where do you want to go?"
+        return self.next_question()
+
+    def everywhere(self):
+        return sorted((p for p in PLACES if p != "home"), key=self.store.visits, reverse=True)
+
+    def fill(self, slot, place, mention):
+        self.d["slots"][slot] = {"id": place, "words": mention.get("words"),
+                                 "learn": not (mention.get("generic") or mention.get("days_ago"))}
+        self.d["guess"], self.d["misses"] = None, 0
+
+    def ask_guess(self):
+        place = PLACES[self.d["guess"]["queue"][0]]
+        return "Is it the one {}: {}?".format(place["landmark"], place["name"])
+
+    def give_up(self):
+        self.d["guess"], self.d["misses"] = None, 0
+        self.store.message("Your parent needs help choosing a place for a ride.")
+        return "I could not find the place, so I have asked your family to help. Nothing is booked."
+
+    def next_question(self):
+        d = self.d
+        if "drop" not in d["slots"]:
+            return "Where do you want to go?"
+        drop = d["slots"]["drop"]["id"]
+        pickup = d["slots"].get("pickup", {}).get("id", "home")
+        if pickup == drop:
+            del d["slots"]["drop"]
+            return "The pickup and destination are the same. Where do you want to go?"
+        if not d["riders"]:
+            return "Going to {}. How many people are travelling?".format(label(drop))
+        fits = [v for v, spec in VEHICLES.items() if spec[0] >= d["riders"]]
+        if not fits:
+            d["riders"] = None
+            return "One vehicle takes at most 6 people. How many will go in this one?"
+        if d["vehicle"] not in fits:
+            d["vehicle"] = fits[0] if len(fits) == 1 else None
+        if not d["vehicle"]:
+            options = ", ".join("{} Rs {}".format(v, fare(v, pickup, drop)) for v in fits)
+            return "Which vehicle do you want? {}.".format(options)
+        d["stage"] = "confirm"
+        return "From {} to {}, {} people, {}, fare Rs {}. Shall I book it?".format(
+            label(pickup), label(drop), d["riders"], d["vehicle"], fare(d["vehicle"], pickup, drop))
+
+    def book(self):
+        d = self.d
+        drop = d["slots"]["drop"]
+        number = int(d["id"][:6], 16)
+        details = "Driver Suresh, {} number TS09 {:04d}, arriving in {} minutes, going to {}.".format(
+            d["vehicle"], number % 10000, 4 + number % 6, PLACES[drop["id"]]["name"])
+        if not self.store.run("SELECT 1 FROM bookings WHERE draft_id=?", d["id"]):
+            self.store.run("INSERT INTO bookings VALUES(?,?,?)", d["id"], details, str(dt.datetime.now()))
+            self.store.run("INSERT INTO trips VALUES(?,?)", drop["id"], str(dt.date.today()))
+            self.store.message("Ride booked. " + details)
+            for slot in d["slots"].values():
+                if slot["words"] and slot["learn"]:
+                    self.store.run("INSERT OR IGNORE INTO nicknames VALUES(?,?,'learned')",
+                                   norm(slot["words"]), slot["id"])
+        self.done = True
+        return "Booked. " + details
+
+
+PROMPT = """Extract information from ONE sentence spoken by an elderly person booking a cab. The sentence may be in any Indian language, in native or Roman script, or in English.
+Extract only what is in that sentence. The question they were asked is context only: never copy anything from it.
+Reply with JSON only:
+{"language": "en-IN"|"te-IN"|"hi-IN"|"ta-IN"|"kn-IN"|"ml-IN"|"mr-IN"|"bn-IN"|"gu-IN"|"pa-IN"|"od-IN",
+ "answer": "yes"|"no"|"unknown"|null, "drop": mention|null, "pickup": mention|null,
+ "riders": number|null, "vehicle": "auto"|"car"|"large car"|null}
+mention = {"words": string, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
+Rules:
+- drop: wherever they want to go. Any sentence naming or describing a destination MUST have a drop.
+- words: copied exactly from the sentence, same script, without time words or "take me to".
+- generic: true if words only name a type of place, such as "doctor" or "temple".
+- days_ago: only for a past visit described by time. "monna" (Telugu) is [1,5]; "last week" is [5,14].
+- places: EVERY id that could fit, by name, category, nicknames or landmark. All doctors for "doctor", including eye doctors. Do not choose between them.
+- answer: "yes" only if the sentence itself agrees. "no" if it refuses or says wait. "unknown" only if they say they do not know. Otherwise null.
+- riders counts the speaker. "iddaram" and "do log" are 2.
+Examples:
+"monna poina doctor daggariki vellali" -> {"language":"te-IN","answer":null,"drop":{"words":"doctor","generic":true,"days_ago":[1,5],"places":["rao","vision"]},"pickup":null,"riders":null,"vehicle":null}
+"iddaram" -> {"language":"te-IN","answer":null,"drop":null,"pickup":null,"riders":2,"vehicle":null}
+"haan" -> {"language":"hi-IN","answer":"yes","drop":null,"pickup":null,"riders":null,"vehicle":null}
+Places:
+"""
+
+
+def grounded(meaning, said):
+    """Ignore any place the model reports that the parent did not actually say."""
+    for slot in ("pickup", "drop"):
+        mention = meaning.get(slot)
+        if mention and (not norm(mention.get("words")) or norm(mention["words"]) not in norm(said)):
+            meaning[slot] = None
+    return meaning
+
+
+class Sarvam:
+    def __init__(self):
+        env_file = HERE / ".env"
+        if env_file.exists():
+            for line in env_file.read_text().splitlines():
+                name, _, value = line.partition("=")
+                if name.strip() == "SARVAM_API_KEY" and value.strip():
+                    os.environ.setdefault("SARVAM_API_KEY", value.strip().strip("\"'"))
+        if not os.environ.get("SARVAM_API_KEY"):
+            raise SystemExit("SARVAM_API_KEY is not set. Add it to .env.")
+        from sarvamai import SarvamAI
+        self.client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"])
+
+    def chat(self, system, user):
+        response = self.client.chat.completions(
+            model="sarvam-105b-conversations", temperature=0, max_tokens=500,
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
+        return (response.choices[0].message.content or "").strip()
+
+    def understand(self, store, question, said):
+        places = "\n".join(json.dumps({"id": i, "name": p["name"], "category": p["category"],
+                                       "landmark": p["landmark"], "nicknames": store.nicknames(i)},
+                                      ensure_ascii=False) for i, p in PLACES.items())
+        text = self.chat(PROMPT + places, "Question asked: {}\nThey said: {}".format(question, said))
+        found = re.search(r"\{.*\}", text, re.S)
+        try:
+            meaning = json.loads(found.group(0)) if found else {}
+        except ValueError:
+            return {}
+        return grounded(meaning, said)
+
+    def say(self, english, language):
+        """Translate a reply. Falls back to English if a number goes missing."""
+        if not language or language == "en-IN":
+            return english
+        text = self.client.text.translate(
+            input=english, source_language_code="en-IN", target_language_code=language,
+            model="mayura:v1", mode="modern-colloquial", numerals_format="international").translated_text
+        kept = all(n in text for n in re.findall(r"\d+", english))
+        return text if kept else english
+
+
+def family(store):
+    for title, sql in (("Bookings", "SELECT details FROM bookings"),
+                       ("Messages", "SELECT body FROM messages"),
+                       ("Learned nicknames", "SELECT words || ' = ' || place FROM nicknames WHERE source='learned'")):
+        print(title + ":")
+        for (row,) in store.run(sql):
+            print("  " + row)
+
+
+def main():
+    store = Store()
+    if "--family" in sys.argv:
+        return family(store)
+    if "--forget" in sys.argv:
+        words = norm(sys.argv[sys.argv.index("--forget") + 1])
+        store.run("DELETE FROM nicknames WHERE words=? AND source='learned'", words)
+        return family(store)
+
+    sarvam, call, language = Sarvam(), Call(store), None
+    question = call.start()
+    print("Assistant:", question)
+    print("(Type as the parent. 'cut' drops the call.)")
+    while not call.done:
+        try:
+            said = input("Parent: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if said == "cut":
+            break
+        if not said:
+            continue
+        try:
+            meaning = sarvam.understand(store, question, said)
+            language = language or meaning.get("language")
+            question = call.hear(meaning)
+            print("Assistant:", sarvam.say(question, language))
+        except Exception as error:  # keep the call alive; the draft is already saved
+            print("Assistant: Sorry, please say that again. ({})".format(type(error).__name__))
+
+
+if __name__ == "__main__":
+    main()

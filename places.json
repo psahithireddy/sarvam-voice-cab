@@ -1,0 +1,20 @@
+{
+  "places": [
+    {"id":"home","name":"Home","category":"home","landmark":"opposite the water tank","x":0,"y":0,"nicknames":["home","illu","ఇల్లు"]},
+    {"id":"rao","name":"Dr. Rao Clinic","category":"doctor","landmark":"beside the Ram temple","x":2,"y":1,"nicknames":["sugar doctor"]},
+    {"id":"vision","name":"Vision Eye Clinic","category":"eye doctor","landmark":"near the bus stand","x":3,"y":3,"nicknames":[]},
+    {"id":"city","name":"City Hospital","category":"hospital","landmark":"next to the petrol bunk","x":5,"y":2,"nicknames":[]},
+    {"id":"medplus","name":"Sri Medicals","category":"medical shop","landmark":"behind the post office","x":1,"y":2,"nicknames":[]},
+    {"id":"temple","name":"Ram Temple","category":"temple","landmark":"on the main road","x":2,"y":0,"nicknames":["gudi","గుడి"]},
+    {"id":"shiva","name":"Shiva Temple","category":"temple","landmark":"near the lake","x":4,"y":5,"nicknames":[]},
+    {"id":"market","name":"Rythu Bazar","category":"vegetable market","landmark":"behind the cinema hall","x":3,"y":1,"nicknames":[]},
+    {"id":"kirana","name":"Lakshmi Kirana","category":"grocery shop","landmark":"beside the government school","x":1,"y":1,"nicknames":[]},
+    {"id":"bank","name":"State Bank","category":"bank","landmark":"opposite the police station","x":2,"y":3,"nicknames":[]},
+    {"id":"post","name":"Post Office","category":"post office","landmark":"near the clock tower","x":1,"y":3,"nicknames":[]},
+    {"id":"bus","name":"Bus Stand","category":"bus stand","landmark":"at the highway junction","x":3,"y":4,"nicknames":[]},
+    {"id":"station","name":"Railway Station","category":"railway station","landmark":"past the flyover","x":7,"y":4,"nicknames":[]},
+    {"id":"daughter","name":"Padma's House","category":"family","landmark":"behind the Shiva temple","x":5,"y":6,"nicknames":["ammayi illu","అమ్మాయి ఇల్లు"]},
+    {"id":"park","name":"Gandhi Park","category":"park","landmark":"beside the library","x":4,"y":0,"nicknames":[]}
+  ],
+  "trips_days_ago": [["rao",2],["rao",32],["rao",61],["vision",20],["market",5],["temple",7],["daughter",12],["bank",25]]
+}

@@ -1,0 +1,77 @@
+"""Checks the booking rules without calling Sarvam."""
+import unittest
+
+from cab import Call, Store
+
+
+def said(answer=None, **kw):
+    return dict(answer=answer, **kw)
+
+
+def place(words, ids, generic=False, days_ago=None):
+    return {"words": words, "places": ids, "generic": generic, "days_ago": days_ago}
+
+
+class Rules(unittest.TestCase):
+    def setUp(self):
+        self.store = Store(":memory:")
+
+    def count(self, table):
+        return self.store.run("SELECT COUNT(*) FROM " + table)[0][0]
+
+    def to_confirm(self, mention):
+        call = Call(self.store)
+        call.hear(said(drop=mention))
+        call.hear(said(riders=2))
+        return call, call.hear(said(vehicle="auto"))
+
+    def test_past_visit_picks_the_recent_doctor(self):
+        _, reply = self.to_confirm(place("doctor", ["rao", "vision"], True, [1, 5]))
+        self.assertIn("Dr. Rao Clinic", reply)
+
+    def test_only_a_clean_yes_books(self):
+        call, _ = self.to_confirm(place("BP doctor", ["rao"]))
+        call.hear(said())
+        call.hear(said("yes", riders=3))
+        self.assertEqual(self.count("bookings"), 0)
+
+    def test_yes_that_repeats_the_details_still_books(self):
+        call, _ = self.to_confirm(place("BP doctor", ["rao"]))
+        call.hear(said("yes", riders=2, vehicle="auto"))
+        self.assertEqual(self.count("bookings"), 1)
+
+    def test_no_to_an_assumed_place_asks_by_landmark(self):
+        call = Call(self.store)
+        call.hear(said(drop=place("doctor", ["rao", "vision"], True)))
+        self.assertIn("Is it the one", call.hear(said("no")))
+
+    def test_yes_books_once_and_learns_the_nickname(self):
+        call, _ = self.to_confirm(place("BP doctor", ["rao"]))
+        call.hear(said("yes"))
+        call.book()
+        self.assertEqual(self.count("bookings"), 1)
+        self.assertEqual(self.store.nickname_places("bp doctor"), ["rao"])
+
+    def test_generic_words_are_not_learned(self):
+        call, _ = self.to_confirm(place("doctor", ["rao", "vision"], True))
+        call.hear(said("yes"))
+        self.assertEqual(self.store.nickname_places("doctor"), [])
+
+    def test_dropped_call_resumes_and_books_nothing(self):
+        Call(self.store).hear(said(drop=place("gudi", ["temple"])))
+        again = Call(self.store)
+        self.assertIn("continue", again.start())
+        self.assertIn("How many", again.hear(said("yes")))
+        self.assertEqual(self.count("bookings"), 0)
+
+    def test_three_misses_asks_the_family(self):
+        call = Call(self.store)
+        self.assertIn("Is it the one", call.hear(said("unknown")))
+        call.hear(said("no"))
+        call.hear(said("no"))
+        self.assertIn("family", call.hear(said("no")))
+        self.assertEqual(self.count("messages"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
