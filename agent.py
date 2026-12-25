@@ -10,22 +10,28 @@ import re
 import uuid
 
 from cab import (CANCEL_WORDS, DRAFT_MINUTES, MAX_MISSES, VEHICLES, Call, fare, label, norm,
-                 resolve, search_map)
+                 resolve, search_google, search_map)
 
 MAX_STEPS = 6  # model calls in one turn, so it can never loop
 KEEP = 40  # messages of the call that are sent back each turn
 
 PROMPT = """You are on a phone call helping an elderly person book a cab. You see the whole call.
-Always reply in short, simple English (it is translated for them): one or two sentences, one question at a time.
+Always reply in short, simple English, even though they speak another language (it is translated for them): one or two sentences, one question at a time.
 You remember nothing except what tools record. So BEFORE you reply, every time:
   they give a number of people -> set_trip(riders=...)
   they pick a vehicle -> set_trip(vehicle=...)
   they correct or change a saved place -> set_trip(drop_id=... or pickup_id=...)
   they agree to be picked up from home -> set_trip(pickup_id="home")
 "yes" after you asked about a place or about home means: record it now, then ask for the next thing in still_needed.
+First understand what they are telling or asking you, and answer that, before anything about the booking.
+- If they describe a problem or a need, say you understand, work out what kind of place helps and search
+  for that: knee or bone pain -> "orthopaedic hospital", tooth -> "dental clinic", eyes -> "eye hospital",
+  medicines -> "pharmacy", want to pray -> "temple". Then suggest the place and ask if they want to go.
+- You are not a doctor: do not diagnose or advise treatment. For chest pain, trouble breathing, a bad
+  fall, fainting or heavy bleeding, first tell them to call 108 for an ambulance.
 Use the tools. Never invent a place, fare, distance or time: use only tool results and the facts below.
 - Look up every new destination or pickup with find_place, then record what they agreed with set_trip.
-- The system asks them to confirm places that are not certain. Do not list several places yourself.
+- find_place suggests one place at a time. Offer only that one, using its exact name.
 - Never swap a place they named for a similar one. If it is not found, say so.
 - Collect: destination, number of people, pickup (ask "Should we pick you up from your home?"), vehicle.
 - When all four are set, call read_back. Never say a ride is booked: only the system can book.
@@ -93,6 +99,7 @@ class Agent:
 
     def hear(self, said):
         self.done, self.used = False, []  # used: this turn's tool calls and results
+        self.suggested = None  # a place offered this turn, waiting for their yes
         reply = self.decide(said)
         history = self.d["history"] + [{"role": "user", "content": said}] + self.used
         history.append({"role": "assistant", "content": reply})
@@ -131,7 +138,8 @@ class Agent:
                 return self.book()
 
         # A yes or no to a place the code just asked about.
-        if d["guess"] and not new_place and answer in ("yes", "no"):
+        asking = said.rstrip().endswith("?")
+        if d["guess"] and not new_place and not asking and answer in ("yes", "no"):
             guess = d["guess"]
             if answer == "yes":
                 self.helper().fill(guess["slot"], guess["queue"][0], guess["mention"])
@@ -144,7 +152,7 @@ class Agent:
                     return self.helper().give_up()
                 return self.helper().ask_guess()
         # Plain facts are recorded by code, so nothing depends on the model remembering to.
-        elif not said.rstrip().endswith("?"):
+        elif not asking:
             facts = {}
             if meaning.get("riders"):
                 facts["riders"] = meaning["riders"]
@@ -252,7 +260,11 @@ class Agent:
         invented = [n for n in re.findall(r"\d+", reply.replace(",", "")) if len(n) > 1 and n not in known]
         booked = self.helper().last_ride()
         if not reply or invented or (claims and not booked):
-            return self.next_step()
+            return self.helper().ask_guess() if self.suggested else self.next_step()
+        if self.suggested:  # their "yes" will mean this place, so the reply has to name it
+            name = self.store.places[self.suggested]["name"]
+            if norm(" ".join(name.split()[:2])) not in norm(reply):
+                return self.helper().ask_guess()
         return reply
 
     def run_tool(self, name, arguments, said):
@@ -287,6 +299,9 @@ class Agent:
             self.helper().fill(slot, result, mention)
             return {"certainty": "sure", "recorded": self.state()}
         ids = result or [] if kind == "ask" else []
+        if not ids and not name and self.search is search_map:
+            # For a kind of place ("orthopaedic hospital") Google ranks far better than the free map.
+            ids = self.keep(search_google(query, self.store.point("home")))
         if not ids:
             ids = self.helper().look_up(dict(mention, query=query, words=words or query))
         if not ids:
@@ -298,7 +313,17 @@ class Agent:
         # Not certain: the code asks about one place at a time, best first.
         self.d["guess"], self.d["misses"] = {"slot": slot, "queue": ids[:3], "mention": mention}, 0
         self.d["slots"].pop(slot, None)
-        return self.helper().ask_guess()
+        self.suggested = ids[0]
+        place = self.store.places[ids[0]]
+        return {"certainty": "ask", "suggest": {"name": place["name"], "area": place["landmark"],
+                                                "km_from_home": round(self.store.distance("home", ids[0]))},
+                "next": "Respond to what they said, then ask if they want to go to this place."}
+
+    def keep(self, places):
+        """Hold search results for this call; they are saved only if booked."""
+        for p in places:
+            self.store.places[p["id"]] = self.d["found"][p["id"]] = p
+        return [p["id"] for p in places]
 
     def set_trip(self, drop_id=None, pickup_id=None, riders=None, vehicle=None):
         d = self.d

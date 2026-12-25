@@ -289,11 +289,24 @@ class Harness(Rules.__bases__[0]):
         self.model = Scripted()
         agent = Agent(self.model, self.store, search)
         agent.start()
-        self.model.moves = [[("find_place", {"query": "Test Clinic", "words": "Test Clinic", "name": "Test"})]]
+        self.model.moves = [[("find_place", {"query": "Test Clinic", "words": "Test Clinic", "name": "Test"})],
+                            "Shall we go somewhere?"]  # does not name the place, so code words it
         self.assertIn("Is your destination Test Clinic", agent.hear("Test Clinic"))
         self.model.meaning = {"answer": "yes"}
         self.assertEqual(agent.hear("yes"), "How many people will travel?")
         self.assertEqual(agent.d["slots"]["drop"]["id"], "map-1")
+
+    def test_the_models_own_suggestion_is_kept_when_it_names_the_place(self):
+        def search(query, area):
+            return [{"id": "map-2", "name": "Test Ortho Hospital", "category": "hospital",
+                     "landmark": "in Test Road", "lat": 17.44, "lon": 78.45, "nicknames": []}]
+        self.model = Scripted()
+        agent = Agent(self.model, self.store, search)
+        agent.start()
+        words = "Sorry your knees hurt. Shall we go to Test Ortho Hospital?"
+        self.model.moves = [[("find_place", {"query": "orthopaedic hospital", "words": "hospital",
+                                             "generic": True})], words]
+        self.assertEqual(agent.hear("my knees hurt, which hospital?"), words)
 
     def test_the_model_cannot_claim_a_booking_or_invent_a_fare(self):
         agent = self.agent()

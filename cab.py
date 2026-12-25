@@ -680,7 +680,8 @@ class Sarvam:
         text = self.client.text.translate(
             input=english, source_language_code="en-IN", target_language_code=language,
             model="mayura:v1", mode="modern-colloquial", numerals_format="international").translated_text
-        kept = all(n in text for n in re.findall(r"\d+", english))
+        # "1 km" is often translated with the word for one, so a missing "1" is not an error.
+        kept = all(n == "1" or n in text for n in re.findall(r"\d+", english))
         return text if kept else english
 
 

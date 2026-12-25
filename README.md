@@ -30,7 +30,10 @@ The app works out the place, reads the trip back, and books only after a clear y
 **Finding the place**
 
 - Live search of real places in India, within 50 km of home first. No preloaded list.
-- Google Places as an optional backup when OpenStreetMap has nothing nearby.
+- With a Google key, a kind of place ("orthopaedic hospital", "pharmacy") is searched on Google
+  Places first; named places use OpenStreetMap, with Google as the backup.
+- Understands a need ("my knees hurt") and suggests the kind of place that helps. It does not
+  diagnose, and tells them to call 108 for serious symptoms.
 - Remembers nicknames and places from earlier bookings ("BP doctor").
 - Understands past visits ("the doctor I saw the other day") using trip history.
 - When unsure, asks by name and landmark. After 3 misses it notes that the family
