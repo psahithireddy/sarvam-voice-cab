@@ -98,6 +98,11 @@ Tests (no API calls):
 
     python3 -m unittest test_cab
 
+## Real phone calls (in progress)
+
+`phone_api.py` lets a Sarvam voice agent use the same places, fares and booking checks on a real
+phone number. See [SARVAM_AGENT.md](SARVAM_AGENT.md). Not yet tried on a real call.
+
 ## Limits
 
 - Runs on one computer only. There is no hosted version.

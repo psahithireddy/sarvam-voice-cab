@@ -10,6 +10,8 @@ import unittest
 from agent import Agent
 from cab import Call, Store, rank, vehicle_said
 from family import Accounts, phone
+from phone_api import Phone
+from phone_api import serve as serve_phone
 from voice import Session, serve
 
 
@@ -320,6 +322,71 @@ class Families(unittest.TestCase):
             self.assertEqual(post("/call", {"number": "9000000001"})[1]["name"], "Amma")
             self.assertEqual(post("/start")[1]["reply"], "Where do you want to go?")
             self.assertIn("Called from", post("/family")[1]["events"][0]["body"])
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class PhoneLine(unittest.TestCase):
+    setUp = Families.setUp
+    tearDown = Families.tearDown
+
+    def line(self):
+        class Fake:
+            meaning = {}
+
+            def understand(self, store, question, said):
+                return self.meaning
+
+        def search(query, area):
+            return [{"id": "map-1", "name": "Test Clinic", "category": "clinic",
+                     "landmark": "in Test Road", "lat": 17.44, "lon": 78.45, "nicknames": []}]
+
+        self.accounts.save_parent("reddy", Families.AMMA, geocode)
+        self.model = Fake()
+        return Phone(self.model, self.accounts, search)
+
+    def test_an_unknown_number_gets_nothing(self):
+        line = self.line()
+        reply = line.handle("start", {"caller": "+919999999999"})
+        self.assertFalse(reply["known"])
+        self.assertNotIn("facts", reply)
+
+    def test_a_whole_call_books_only_after_read_back_and_a_clear_yes(self):
+        line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
+        self.assertEqual(line.handle("start", call)["name"], "Amma")
+        found = line.handle("find_place", dict(call, query="Test Clinic", name="Test"))
+        self.assertEqual(found["options"][0]["place_id"], "map-1")
+        self.model.meaning = {"answer": "yes"}
+        self.assertFalse(line.handle("book", dict(call, heard="yes"))["booked"])
+        line.handle("set_trip", dict(call, drop_id="map-1", pickup_id="home", riders=2, vehicle="auto"))
+        self.assertIn("Should I book it?", line.handle("read_back", call)["say"])
+        self.model.meaning = {}
+        self.assertFalse(line.handle("book", dict(call, heard="hmm"))["booked"])
+        self.model.meaning = {"answer": "yes"}
+        self.assertTrue(line.handle("book", dict(call, heard="yes"))["booked"])
+        self.assertIn("Ride booked", self.accounts.events("reddy")[0]["body"])
+
+        self.assertIn("Do you want to cancel", line.handle("cancel", call)["say"])
+        self.assertEqual(line.handle("cancel", dict(call, heard="yes"))["say"], "Your ride is cancelled.")
+
+    def test_the_server_needs_the_token(self):
+        server = serve_phone(self.line(), "test-token", 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def post(headers):
+            request = urllib.request.Request("http://127.0.0.1:%d/start" % server.server_address[1],
+                                             data=b'{"caller": "9000000001"}', headers=headers)
+            try:
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    return response.status
+            except urllib.error.HTTPError as error:
+                return error.code
+
+        try:
+            self.assertEqual(post({}), 401)
+            self.assertEqual(post({"Authorization": "Bearer wrong"}), 401)
+            self.assertEqual(post({"Authorization": "Bearer test-token"}), 200)
         finally:
             server.shutdown()
             server.server_close()

@@ -107,12 +107,16 @@ class Agent:
         while history and history[0]["role"] == "tool":  # a result must follow its call
             history.pop(0)
         self.d["history"] = history
+        self.save()
+        return reply
+
+    def save(self):
+        """Keep an unfinished trip, so a cut call can be picked up again."""
         if self.d["slots"]:
             self.store.run("INSERT OR REPLACE INTO drafts VALUES(?,?,?)",
                            self.d["id"], json.dumps(self.d), str(dt.datetime.now()))
         else:
             self.store.run("DELETE FROM drafts WHERE id=?", self.d["id"])
-        return reply
 
     # --- confirmations are decided by code, not by the model ---
 

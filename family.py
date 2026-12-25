@@ -166,6 +166,12 @@ class Accounts:
                         "WHERE f.number=? AND p.family=?", phone(number), family)
         return rows[0][0] if rows else None
 
+    def find(self, number):
+        """(family, pid) for a number on a real call. Each number belongs to one parent."""
+        rows = self.run("SELECT p.family, p.pid FROM phones f JOIN parents p ON p.pid=f.pid WHERE f.number=?",
+                        phone(number))
+        return rows[0] if rows else None
+
     def parent_name(self, pid):
         return self.run("SELECT name FROM parents WHERE pid=?", pid)[0][0]
 
