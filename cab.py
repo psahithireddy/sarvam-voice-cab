@@ -105,7 +105,7 @@ def fare(vehicle, a, b):
 
 
 def label(place):
-    return "{} ({})".format(PLACES[place]["name"], PLACES[place]["landmark"])
+    return "{}, {}".format(PLACES[place]["name"], PLACES[place]["landmark"])
 
 
 class Call:
@@ -227,7 +227,7 @@ class Call:
 
     def ask_guess(self):
         place = PLACES[self.d["guess"]["queue"][0]]
-        return "Is it the one {}: {}?".format(place["landmark"], place["name"])
+        return "Is your destination {}, which is {}?".format(place["name"], place["landmark"])
 
     def give_up(self):
         self.d["guess"], self.d["misses"] = None, 0
@@ -244,7 +244,7 @@ class Call:
             del d["slots"]["drop"]
             return "The pickup and destination are the same. Where do you want to go?"
         if not d["riders"]:
-            return "Going to {}. How many people are travelling?".format(label(drop))
+            return "Your destination is {}. How many people will travel?".format(label(drop))
         fits = [v for v, spec in VEHICLES.items() if spec[0] >= d["riders"]]
         if not fits:
             d["riders"] = None
@@ -255,15 +255,17 @@ class Call:
             options = ", ".join("{} Rs {}".format(v, fare(v, pickup, drop)) for v in fits)
             return "Which vehicle do you want? {}.".format(options)
         d["stage"] = "confirm"
-        return "From {} to {}, {} people, {}, fare Rs {}. Shall I book it?".format(
+        return ("Your pickup is {}. Your destination is {}. Passengers: {}. Vehicle: {}. "
+                "Fare: Rs {}. Should I book it?").format(
             label(pickup), label(drop), d["riders"], d["vehicle"], fare(d["vehicle"], pickup, drop))
 
     def book(self):
         d = self.d
         drop = d["slots"]["drop"]
         number = int(d["id"][:6], 16)
-        details = "Driver Suresh, {} number TS09 {:04d}, arriving in {} minutes, going to {}.".format(
-            d["vehicle"], number % 10000, 4 + number % 6, PLACES[drop["id"]]["name"])
+        details = ("Your driver Suresh will arrive in {} minutes. Vehicle: {}, number TS09 {:04d}. "
+                   "Destination: {}.").format(
+            4 + number % 6, d["vehicle"], number % 10000, PLACES[drop["id"]]["name"])
         if not self.store.run("SELECT 1 FROM bookings WHERE draft_id=?", d["id"]):
             self.store.run("INSERT INTO bookings VALUES(?,?,?)", d["id"], details, str(dt.datetime.now()))
             self.store.run("INSERT INTO trips VALUES(?,?)", drop["id"], str(dt.date.today()))
@@ -273,7 +275,7 @@ class Call:
                     self.store.run("INSERT OR IGNORE INTO nicknames VALUES(?,?,'learned')",
                                    norm(slot["words"]), slot["id"])
         self.done = True
-        return "Booked. " + details
+        return "Your ride is booked. " + details
 
 
 PROMPT = """Extract information from ONE sentence spoken by an elderly person booking a cab. The sentence may be in any Indian language, in native or Roman script, or in English.

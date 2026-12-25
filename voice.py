@@ -7,7 +7,7 @@ import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from cab import PLACES, Call, Sarvam, Store
+from cab import LANGUAGES, Call, Sarvam, Store
 
 HERE = Path(__file__).parent
 PORT = 8000
@@ -15,17 +15,24 @@ MAX_AUDIO = 2_000_000  # about a minute of 16 kHz mono WAV
 
 
 class Voice(Sarvam):
-    def listen(self, wav, language, store):
-        # Place names and nicknames help the recogniser spell this parent's words.
-        terms = sorted({p["name"] for p in PLACES.values()}
-                       | {w for i in PLACES for w in store.nicknames(i)})
-        return self.client.speech_to_text.transcribe(
+    def listen(self, wav):
+        """Return (words, detected language)."""
+        # No keyterms: Telugu hint words made Hindi speech come out as Telugu.
+        result = self.client.speech_to_text.transcribe(
             file=("speech.wav", wav, "audio/wav"), model="saaras:v4", mode="codemix",
-            language_code=language, keyterms=terms[:50]).transcript.strip()
+            language_code="unknown")
+        return result.transcript.strip(), result.language_code
 
     def speak(self, text, language):
         return self.client.text_to_speech.convert(
             text=text, language_code=language, model="bulbul:v3").audios[0]
+
+
+def next_language(current, detected, heard):
+    """Follow the parent's language, but not on a one or two word answer like "auto"."""
+    if detected in LANGUAGES and len(heard.split()) >= 3:
+        return detected
+    return current
 
 
 class Session:
@@ -33,7 +40,7 @@ class Session:
         self.sarvam, self.store, self.call = sarvam, store, None
 
     def reply(self, heard, english):
-        language = self.store.language()
+        language = self.language
         self.question = english
         text = self.sarvam.say(english, language)
         return {"heard": heard, "reply": text, "audio": self.sarvam.speak(text, language),
@@ -41,12 +48,14 @@ class Session:
 
     def start(self):
         self.call = Call(self.store)
+        self.language = self.store.language()  # until we hear the parent speak
         return self.reply("", self.call.start())
 
     def turn(self, wav):
         if not self.call or self.call.done:
             return self.start()
-        heard = self.sarvam.listen(wav, self.store.language(), self.store)
+        heard, detected = self.sarvam.listen(wav)
+        self.language = next_language(self.language, detected, heard)
         if not heard:
             return self.reply("", self.question)
         meaning = self.sarvam.understand(self.store, self.question, heard)

@@ -2,6 +2,7 @@
 import unittest
 
 from cab import Call, Store
+from voice import next_language
 
 
 def said(answer=None, **kw):
@@ -34,6 +35,10 @@ class Rules(unittest.TestCase):
         self.store.register("te-IN")
         self.assertEqual(self.store.language(), "te-IN")
 
+    def test_language_follows_sentences_not_single_words(self):
+        self.assertEqual(next_language("te-IN", "en-IN", "Auto."), "te-IN")
+        self.assertEqual(next_language("te-IN", "hi-IN", "mujhe mandir jaana hai"), "hi-IN")
+
     def test_only_a_clean_yes_books(self):
         call, _ = self.to_confirm(place("BP doctor", ["rao"]))
         call.hear(said())
@@ -48,7 +53,7 @@ class Rules(unittest.TestCase):
     def test_no_to_an_assumed_place_asks_by_landmark(self):
         call = Call(self.store)
         call.hear(said(drop=place("doctor", ["rao", "vision"], True)))
-        self.assertIn("Is it the one", call.hear(said("no")))
+        self.assertIn("Is your destination", call.hear(said("no")))
 
     def test_yes_books_once_and_learns_the_nickname(self):
         call, _ = self.to_confirm(place("BP doctor", ["rao"]))
@@ -71,7 +76,7 @@ class Rules(unittest.TestCase):
 
     def test_three_misses_asks_the_family(self):
         call = Call(self.store)
-        self.assertIn("Is it the one", call.hear(said("unknown")))
+        self.assertIn("Is your destination", call.hear(said("unknown")))
         call.hear(said("no"))
         call.hear(said("no"))
         self.assertIn("family", call.hear(said("no")))

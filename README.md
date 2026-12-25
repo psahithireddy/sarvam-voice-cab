@@ -5,7 +5,7 @@ works out the place from past trips, nicknames and landmarks.
 
 **Status:** prototype with typed and tap-to-talk modes. Rides, drivers, places and fares are all mock. Encryption of stored data and the family web page are not built yet.
 
-Uses Saaras to listen, Sarvam 105B to understand, Mayura to translate and Bulbul to speak.
+Uses Saaras to listen and detect the language, Sarvam 105B to understand, Mayura to translate and Bulbul to speak.
 
 ## Run
 
