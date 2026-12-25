@@ -87,6 +87,19 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.count("places"), 1)
         self.assertEqual(self.store.nickname_places("test clinic"), ["map-1"])
 
+    def test_cancelling_a_booked_ride_asks_first_then_confirms(self):
+        call, _ = self.to_confirm(place("BP doctor", ["rao"]))
+        call.hear(said("yes"))
+        self.assertIn("Do you want to cancel", call.hear(said(cancel=True)))
+        self.assertEqual(self.count("bookings"), 1)
+        self.assertEqual(call.hear(said("yes")), "Your ride is cancelled.")
+        self.assertEqual(self.count("bookings"), 0)
+
+    def test_cancelling_before_booking_says_so(self):
+        call, _ = self.to_confirm(place("BP doctor", ["rao"]))
+        self.assertEqual(call.hear(said(cancel=True)), "Cancelled. Nothing was booked.")
+        self.assertEqual(self.count("bookings") + self.count("drafts"), 0)
+
     def test_only_a_clean_yes_books(self):
         call, _ = self.to_confirm(place("BP doctor", ["rao"]))
         call.hear(said())

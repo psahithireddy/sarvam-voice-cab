@@ -24,6 +24,8 @@ LANGUAGES = "en-IN te-IN hi-IN ta-IN kn-IN ml-IN mr-IN bn-IN gu-IN pa-IN od-IN".
 VEHICLES = {"auto": (3, 30, 15), "car": (4, 60, 20), "large car": (6, 90, 28)}
 DRAFT_MINUTES = 15
 MAX_MISSES = 3
+# Checked in code too, so a cancel request is never missed by the model.
+CANCEL_WORDS = ("cancel", "క్యాన్సిల్", "కాన్సల్", "రద్దు", "कैंसल", "रद्द")
 
 
 def norm(words):
@@ -194,8 +196,43 @@ class Call:
         self.save()
         return reply
 
+    def last_ride(self):
+        recent = str(dt.datetime.now() - dt.timedelta(hours=2))
+        rows = self.store.run(
+            "SELECT draft_id, details FROM bookings WHERE created>? ORDER BY created DESC", recent)
+        return rows[0] if rows else None
+
+    def cancel_request(self):
+        d = self.d
+        if not self.done and (d["slots"] or d["guess"]):
+            # Nothing has been booked in this call, so just drop it.
+            self.done = True
+            return "Cancelled. Nothing was booked."
+        ride = self.last_ride()
+        if not ride:
+            return "There is no booked ride to cancel."
+        d["cancelling"] = ride[0]
+        return "Do you want to cancel this ride? {}".format(ride[1])
+
+    def cancel_ride(self, answer):
+        d = self.d
+        if answer == "no":
+            d.pop("cancelling")
+            return "Your ride is not cancelled. It is still booked."
+        if answer != "yes":
+            return "Do you want to cancel the ride? Please say yes or no."
+        self.store.run("DELETE FROM bookings WHERE draft_id=?", d.pop("cancelling"))
+        self.store.run("DELETE FROM trips WHERE rowid=(SELECT MAX(rowid) FROM trips)")
+        self.store.message("Your parent cancelled the ride.")
+        self.done = True
+        return "Your ride is cancelled."
+
     def _hear(self, u):
         d, answer = self.d, u.get("answer")
+        if d.get("cancelling"):
+            return self.cancel_ride(answer)
+        if u.get("cancel"):
+            return self.cancel_request()
         mentions = {k: u[k] for k in ("pickup", "drop") if u.get(k)}
 
         if d["stage"] == "resume":
@@ -365,7 +402,7 @@ PROMPT = """Extract information from ONE sentence spoken by an elderly person bo
 Extract only what is in that sentence. The question they were asked is context only: never copy anything from it.
 Reply with JSON only:
 {"answer": "yes"|"no"|"unknown"|null, "drop": mention|null, "pickup": mention|null,
- "riders": number|null, "vehicle": "auto"|"car"|"large car"|null}
+ "riders": number|null, "vehicle": "auto"|"car"|"large car"|null, "cancel": bool}
 mention = {"words": string, "name": string|null, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
 Rules:
 - drop: wherever they want to go. Any sentence naming or describing a destination MUST have a drop.
@@ -376,6 +413,7 @@ Rules:
 - days_ago: only for a past visit described by time. "monna" (Telugu) is [1,5]; "last week" is [5,14].
 - places: EVERY id that could fit, by name, category, nicknames or landmark. All doctors for "doctor", including eye doctors. Do not choose between them.
 - answer: "yes" only if the sentence itself agrees. "no" if it refuses or says wait. "unknown" only if they say they do not know. Otherwise null.
+- cancel: true if they ask to cancel or stop the ride or booking.
 - riders counts the speaker. "iddaram" and "do log" are 2.
 Examples:
 "monna poina doctor daggariki vellali" -> {"answer":null,"drop":{"words":"doctor","name":null,"generic":true,"days_ago":[1,5],"places":["rao","vision"]},"pickup":null,"riders":null,"vehicle":null}
@@ -388,6 +426,8 @@ Places:
 
 def grounded(meaning, said):
     """Ignore any place the model reports that the parent did not actually say."""
+    if any(word in norm(said) for word in CANCEL_WORDS):
+        meaning["cancel"] = True
     for slot in ("pickup", "drop"):
         mention = meaning.get(slot)
         if mention and (not norm(mention.get("words")) or norm(mention["words"]) not in norm(said)):

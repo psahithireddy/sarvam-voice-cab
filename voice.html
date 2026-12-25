@@ -36,8 +36,8 @@ async function send(path, body) {
     add(data.heard, "me"); add(data.reply, "");
     player = new Audio("data:audio/wav;base64," + data.audio);
     player.play().catch(() => {});
-    $("status").textContent = data.done ? "Booked. Press Start call for another." : "";
-    $("talk").disabled = data.done;
+    $("status").textContent = data.done ? "Done. Tap to talk to cancel or book another." : "";
+    $("talk").disabled = false;
   } catch (e) {
     $("status").textContent = "Something went wrong. Please try again.";
     $("talk").disabled = false;

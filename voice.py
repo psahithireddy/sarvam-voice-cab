@@ -29,7 +29,7 @@ class Voice(Sarvam):
 
 
 def understood(meaning):
-    return any(meaning.get(k) for k in ("answer", "drop", "pickup", "riders", "vehicle"))
+    return any(meaning.get(k) for k in ("answer", "drop", "pickup", "riders", "vehicle", "cancel"))
 
 
 class Session:
@@ -48,7 +48,7 @@ class Session:
         return self.reply("", self.question)
 
     def turn(self, wav):
-        if not self.call or self.call.done:
+        if not self.call:
             return self.start()
         language = self.store.language()
         heard, detected = self.sarvam.listen(wav)
@@ -59,6 +59,9 @@ class Session:
         if not understood(meaning):
             # Leave the booking where it is and ask the same question again.
             return self.reply(heard, "Sorry, I did not understand. " + self.question)
+        # A finished call stays open for cancelling. Anything else begins a new trip.
+        if self.call.done and not (meaning.get("cancel") or self.call.d.get("cancelling")):
+            self.call = Call(self.store, self.search)
         self.question = self.call.hear(meaning)
         return self.reply(heard, self.question)
 
