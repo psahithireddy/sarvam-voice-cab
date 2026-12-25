@@ -10,7 +10,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from agent import Agent
-from cab import Accounts, Call, Sarvam, search_map
+from cab import Call, Sarvam, search_map
+from family import Accounts, phone
 
 HERE = Path(__file__).parent
 PORT = 8000
@@ -113,31 +114,63 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/logout":
                 self.server.sessions.pop(self.token(), None)
                 return self.reply(200, {}, cookie="")
-            session = self.server.sessions.get(self.token())
-            if not session:
+            signed = self.server.sessions.get(self.token())
+            if not signed:
                 return self.reply(401, {"error": "Please sign in."})
-            self.reply(200, session.start() if self.path == "/start" else session.turn(body))
+            if self.path in ("/start", "/turn"):
+                call = signed["call"]
+                if not call:
+                    return self.reply(400, {"error": "Enter the caller's number first."})
+                return self.reply(200, call.start() if self.path == "/start" else call.turn(body))
+            self.manage(signed, json.loads(body or b"{}"))
+        except ValueError as error:  # a message written to be shown
+            self.reply(400, {"error": str(error)})
         except Exception as error:
             print("Request failed:", type(error).__name__)
             self.send(500, b"{}")
 
+    def manage(self, signed, form):
+        accounts, family = self.server.accounts, signed["family"]
+        if self.path == "/call":
+            return self.incoming(signed, str(form.get("number", "")))
+        if self.path == "/parent/save":
+            accounts.save_parent(family, form)
+            signed["call"] = None  # their details changed, so any open call is stale
+        elif self.path == "/parent/delete":
+            accounts.delete_parent(family, form.get("pid"))
+            signed["call"] = None
+        elif self.path == "/contacts/save":
+            accounts.save_contacts(family, form.get("numbers"))
+        elif self.path != "/family":
+            return self.send(404, b"{}")
+        self.reply(200, accounts.overview(family))
+
+    def incoming(self, signed, number):
+        """Stands in for a phone line: recognise the parent by the number that is calling."""
+        accounts, family = self.server.accounts, signed["family"]
+        pid = accounts.caller(family, number)
+        signed["call"] = None
+        if not pid:
+            return self.reply(404, {"error": "This number is not registered. Add it under Family."})
+        store = accounts.store(pid)
+        store.on_message = lambda body: accounts.notify(family, pid, body)
+        accounts.notify(family, pid, "Called from {}.".format(phone(number)))
+        harness = os.environ.get("CAB_FLOW") != "steps"
+        signed["call"] = Session(self.server.sarvam, store, harness=harness)
+        self.reply(200, {"name": accounts.parent_name(pid), "language": store.language()})
+
     def sign_in(self, form):
         accounts, user, password = self.server.accounts, str(form.get("id", "")), str(form.get("password", ""))
         if self.path == "/register":
-            try:
-                store = accounts.register(user, password, form.get("language"), str(form.get("address", "")))
-            except ValueError as error:
-                return self.reply(400, {"error": str(error)})
+            family = accounts.register(user, password)
         else:
-            store = accounts.login(user, password)
-            if not store:
+            family = accounts.login(user, password)
+            if not family:
                 return self.reply(401, {"error": "Wrong ID or password."})
         token = secrets.token_urlsafe(32)
         self.server.sessions.pop(self.token(), None)
-        harness = os.environ.get("CAB_FLOW") != "steps"
-        self.server.sessions[token] = Session(self.server.sarvam, store, harness=harness)
-        self.reply(200, {"id": user.strip().lower(), "language": store.language(),
-                         "home": store.places["home"]["address"]}, cookie=token)
+        self.server.sessions[token] = {"family": family, "call": None}
+        self.reply(200, accounts.overview(family), cookie=token)
 
 
 def serve(sarvam, accounts, port=PORT):

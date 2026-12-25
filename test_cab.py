@@ -2,11 +2,15 @@
 import datetime as dt
 import json
 import tempfile
+import threading
+import urllib.error
+import urllib.request
 import unittest
 
 from agent import Agent
-from cab import Accounts, Call, Store, rank, vehicle_said
-from voice import Session
+from cab import Call, Store, rank, vehicle_said
+from family import Accounts, phone
+from voice import Session, serve
 
 
 def said(answer=None, **kw):
@@ -199,28 +203,105 @@ class Rules(unittest.TestCase):
                                     ("auto kaadu car", None), ("card", None)):
             self.assertEqual(vehicle_said(said_words), vehicle, said_words)
 
-    def test_profiles_sign_in_and_keep_separate_memory(self):
-        def geocode(address, **extra):
-            return [{"place_id": 1, "display_name": address + ", India", "name": address,
-                     "lat": "17.4", "lon": "78.4"}]
 
-        with tempfile.TemporaryDirectory() as folder:
-            accounts = Accounts(folder)
-            amma = accounts.register("amma", "test-pass-1", "te-IN", "Test Area, Test City", geocode)
-            nanna = accounts.register("nanna", "test-pass-2", "hi-IN", "Other Area, Test City", geocode)
-            amma.run("INSERT INTO nicknames VALUES('gudi', 'x', 'learned')")
-            self.assertEqual(nanna.nickname_places("gudi"), [])
-            self.assertIsNone(accounts.login("amma", "test-pass-2"))
-            self.assertIsNone(accounts.login("nobody", "test-pass-1"))
-            again = accounts.login("AMMA", "test-pass-1")
-            self.assertEqual(again.language(), "te-IN")
-            self.assertIn("Test Area", again.places["home"]["address"])
-            for bad in (("amma", "test-pass-1"), ("../x", "test-pass-1"), ("appa", "1")):
-                with self.assertRaises(ValueError):
-                    accounts.register(*bad, "te-IN", "Test Area", geocode)
-            for store in (amma, nanna, again):
-                store.db.close()
-            accounts.db.close()
+def geocode(address, **extra):
+    return [{"place_id": 1, "display_name": address + ", India", "name": address, "lat": "17.4", "lon": "78.4"}]
+
+
+class Families(unittest.TestCase):
+    AMMA = {"name": "Amma", "relation": "Mother", "language": "te-IN", "address": "Test Area, Test City",
+            "phones": ["+91 90000 00001", "090000-00002"]}
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.accounts = Accounts(self.folder.name)
+        self.accounts.register("reddy", "test-pass-1")
+        self.accounts.register("other", "test-pass-2")
+
+    def tearDown(self):
+        self.accounts.db.close()
+        self.folder.cleanup()
+
+    def test_sign_in(self):
+        self.assertEqual(self.accounts.login("REDDY", "test-pass-1"), "reddy")
+        self.assertIsNone(self.accounts.login("reddy", "test-pass-2"))
+        for bad in (("reddy", "test-pass-1"), ("../x", "test-pass-1"), ("abc", "1")):
+            with self.assertRaises(ValueError):
+                self.accounts.register(*bad)
+
+    def test_a_parent_is_recognised_by_any_of_their_numbers(self):
+        pid = self.accounts.save_parent("reddy", self.AMMA, geocode)
+        self.assertEqual(self.accounts.caller("reddy", "9000000001"), pid)
+        self.assertEqual(self.accounts.caller("reddy", "+919000000002"), pid)
+        self.assertIsNone(self.accounts.caller("reddy", "9000000009"))
+        self.assertIsNone(self.accounts.caller("other", "9000000001"))
+        with self.assertRaises(ValueError):
+            phone("123")
+
+    def test_one_number_belongs_to_one_parent_and_families_are_separate(self):
+        pid = self.accounts.save_parent("reddy", self.AMMA, geocode)
+        with self.assertRaises(ValueError):
+            self.accounts.save_parent("other", self.AMMA, geocode)
+        with self.assertRaises(ValueError):
+            self.accounts.save_parent("other", dict(self.AMMA, pid=pid, phones=["9000000003"]), geocode)
+        with self.assertRaises(ValueError):
+            self.accounts.delete_parent("other", pid)
+        self.assertEqual(self.accounts.parents("other"), [])
+
+    def test_editing_and_removing_a_parent(self):
+        pid = self.accounts.save_parent("reddy", self.AMMA, geocode)
+        self.accounts.save_parent("reddy", dict(self.AMMA, pid=pid, language="hi-IN", phones=["9000000003"]), geocode)
+        [saved] = self.accounts.parents("reddy")
+        self.assertEqual((saved["language"], saved["phones"]), ("hi-IN", ["9000000003"]))
+        self.accounts.delete_parent("reddy", pid)
+        self.assertIsNone(self.accounts.caller("reddy", "9000000003"))
+
+    def test_the_family_is_notified(self):
+        pid = self.accounts.save_parent("reddy", self.AMMA, geocode)
+        self.accounts.save_contacts("reddy", ["9000000005"])
+        store = self.accounts.store(pid)
+        store.on_message = lambda body: self.accounts.notify("reddy", pid, body)
+        store.message("Ride booked.")
+        store.db.close()
+        [event] = self.accounts.events("reddy")
+        self.assertEqual((event["body"], event["sent_to"]), ("Amma: Ride booked.", "9000000005"))
+        self.assertEqual(self.accounts.events("other"), [])
+
+    def test_the_web_server_recognises_the_caller(self):
+        class Fake:
+            def say(self, english, language):
+                return english
+
+            def speak(self, text, language):
+                return ""
+
+        self.accounts.save_parent("reddy", self.AMMA, geocode)
+        server = serve(Fake(), self.accounts, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base, cookie = "http://127.0.0.1:%d" % server.server_address[1], {}
+
+        def post(path, body=None):
+            request = urllib.request.Request(base + path, data=json.dumps(body or {}).encode(),
+                                             headers=dict({"X-Cab": "1"}, **cookie))
+            try:
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    if response.headers.get("Set-Cookie"):
+                        cookie["Cookie"] = response.headers["Set-Cookie"].split(";")[0]
+                    return response.status, json.load(response)
+            except urllib.error.HTTPError as error:
+                return error.code, json.load(error)
+
+        try:
+            self.assertEqual(post("/call", {"number": "9000000001"})[0], 401)
+            post("/login", {"id": "reddy", "password": "test-pass-1"})
+            self.assertEqual(post("/start")[0], 400)
+            self.assertEqual(post("/call", {"number": "9000000009"})[0], 404)
+            self.assertEqual(post("/call", {"number": "9000000001"})[1]["name"], "Amma")
+            self.assertEqual(post("/start")[1]["reply"], "Where do you want to go?")
+            self.assertIn("Called from", post("/family")[1]["events"][0]["body"])
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 class Scripted:

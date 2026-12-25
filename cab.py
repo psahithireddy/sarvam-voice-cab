@@ -5,8 +5,6 @@ and Sarvam Translate words the replies. Storage is not encrypted yet.
 """
 import datetime as dt
 import getpass
-import hashlib
-import hmac
 import json
 import math
 import os
@@ -147,11 +145,12 @@ def search_map(query, home):
 
 
 class Store:
-    """One profile's memory. Each profile has its own file, so nothing is shared."""
+    """One parent's memory. Each parent has their own file, so nothing is shared."""
 
     def __init__(self, path):
         self.places = {}  # this profile's bookings and live map searches
-        self.db = sqlite3.connect(str(path))
+        self.db = sqlite3.connect(str(path), check_same_thread=False)
+        self.on_message = None  # set to tell the family at once
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS profile(language TEXT);
             CREATE TABLE IF NOT EXISTS places(id TEXT PRIMARY KEY, body TEXT);
@@ -209,6 +208,8 @@ class Store:
 
     def message(self, body):
         self.run("INSERT INTO messages VALUES(?,?)", body, str(dt.datetime.now()))
+        if self.on_message:
+            self.on_message(body)
 
 
 def has_name(store, place, name):
@@ -254,58 +255,6 @@ def label(store, place):
     if place == "home":
         return "your home"
     return "{}, {}".format(store.places[place]["name"], store.places[place]["landmark"])
-
-
-ID_PATTERN = r"[a-z0-9_-]{3,30}"
-
-
-class Accounts:
-    """Demo sign-in: an ID and a password, stored hashed. Not real authentication."""
-
-    def __init__(self, folder=HERE):
-        self.folder = Path(folder)
-        self.db = sqlite3.connect(str(self.folder / "accounts.db"))
-        self.db.execute("CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, salt BLOB, hash BLOB)")
-
-    def store(self, user):
-        return Store(self.folder / "profile-{}.db".format(user))
-
-    def digest(self, password, salt):
-        return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100_000)
-
-    def register(self, user, password, language, address, geocode=None):
-        """Create a profile. Raises ValueError with a message fit to show."""
-        user, address = user.strip().lower(), address.strip()
-        if not re.fullmatch(ID_PATTERN, user):
-            raise ValueError("ID: 3 to 30 letters, numbers, - or _.")
-        if len(password) < 4:
-            raise ValueError("Password: at least 4 characters.")
-        if language not in LANGUAGES:
-            raise ValueError("Choose one of: " + " ".join(LANGUAGES))
-        if self.db.execute("SELECT 1 FROM users WHERE id=?", (user,)).fetchone():
-            raise ValueError("That ID is taken.")
-        rows = (geocode or osm)(address, limit=1) if address else []
-        if not rows:
-            raise ValueError("Could not find that home address. Try the area and city.")
-        home = as_place(rows[0])
-        # Read back the words the person gave, not the map's long ward names.
-        home.update(id="home", name="Home", category="home", address=rows[0]["display_name"],
-                    landmark=where(address))
-        store = self.store(user)
-        store.register(language)
-        store.add_place(home)
-        salt = os.urandom(16)
-        self.db.execute("INSERT INTO users VALUES(?,?,?)", (user, salt, self.digest(password, salt)))
-        self.db.commit()
-        return store
-
-    def login(self, user, password):
-        """Return the profile's Store, or None if the ID or password is wrong."""
-        user = user.strip().lower()
-        row = self.db.execute("SELECT salt, hash FROM users WHERE id=?", (user,)).fetchone()
-        if row and hmac.compare_digest(self.digest(password, row[0]), row[1]):
-            return self.store(user)
-        return None
 
 
 class Call:
@@ -371,7 +320,7 @@ class Call:
             return "Do you want to cancel the ride? Please say yes or no."
         self.store.run("DELETE FROM bookings WHERE draft_id=?", d.pop("cancelling"))
         self.store.run("DELETE FROM trips WHERE rowid=(SELECT MAX(rowid) FROM trips)")
-        self.store.message("Your parent cancelled the ride.")
+        self.store.message("Cancelled the ride.")
         self.done = True
         return "Your ride is cancelled."
 
@@ -526,7 +475,7 @@ class Call:
 
     def give_up(self):
         self.d["guess"], self.d["misses"] = None, 0
-        self.store.message("Your parent needs help choosing a place for a ride.")
+        self.store.message("Needs help choosing a place for a ride.")
         return "I could not find the place, so I have asked your family to help. Nothing is booked."
 
     def next_question(self):
@@ -685,40 +634,29 @@ class Sarvam:
         return text if kept else english
 
 
-def family(store):
-    for title, sql in (("Bookings", "SELECT details FROM bookings"),
-                       ("Messages", "SELECT body FROM messages"),
-                       ("Learned nicknames", "SELECT words || ' = ' || place FROM nicknames WHERE source='learned'")):
-        print(title + ":")
-        for (row,) in store.run(sql):
-            print("  " + row)
-
-
 def main():
+    """Typed mode: a signed-in family tries a call from one parent's number."""
+    from agent import Agent  # these two build on this file
+    from family import Accounts
     args = sys.argv[1:]
+    if "--user" not in args[:-1] or "--phone" not in args[:-1]:
+        raise SystemExit("Use: python3 cab.py --user <family id> --phone <parent's number>\n"
+                         "Create the family and add parents on the web page first (python3 voice.py).")
     accounts = Accounts()
-    if "--register" in args:
-        values = args[args.index("--register") + 1:]
-        if len(values) < 3:
-            raise SystemExit('Use: python3 cab.py --register <id> te-IN "home area, city"')
-        try:
-            store = accounts.register(values[0], getpass.getpass("New password: "), values[1], values[2])
-        except ValueError as error:
-            raise SystemExit(str(error))
-        return print("Profile created. Home:", store.places["home"]["address"])
-    if "--user" not in args[:-1]:
-        raise SystemExit('Use: python3 cab.py --user <id>   (create one with --register)')
-    store = accounts.login(args[args.index("--user") + 1], getpass.getpass("Password: "))
-    if not store:
+    family_id = accounts.login(args[args.index("--user") + 1], getpass.getpass("Password: "))
+    if not family_id:
         raise SystemExit("Wrong ID or password.")
-    if "--family" in args:
-        return family(store)
-    if "--forget" in args:
+    pid = accounts.caller(family_id, args[args.index("--phone") + 1])
+    if not pid:
+        raise SystemExit("That number is not registered for this family.")
+    store = accounts.store(pid)
+    if "--forget" in args[:-1]:
         words = norm(args[args.index("--forget") + 1])
         store.run("DELETE FROM nicknames WHERE words=? AND source='learned'", words)
-        return family(store)
+        return print("Forgotten:", words)
+    store.on_message = lambda body: accounts.notify(family_id, pid, body)
+    accounts.notify(family_id, pid, "Called.")
 
-    from agent import Agent  # agent.py builds on this file
     language = store.language()
     sarvam = Sarvam()
     call = Agent(sarvam, store)

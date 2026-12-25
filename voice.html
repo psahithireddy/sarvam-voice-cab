@@ -26,7 +26,18 @@
   input, select { width: 100%; margin-top: .25rem; padding: .7rem; border-radius: .7rem; border: 2px solid var(--line); background: var(--bg); }
   .primary { width: 100%; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; margin-top: 1rem; padding: .9rem; }
   .link { width: 100%; border: 0; background: none; text-decoration: underline; margin-top: .3rem; }
-  #app { flex: 1; display: flex; flex-direction: column; }
+  #app, #callView { flex: 1; display: flex; flex-direction: column; }
+  nav { display: flex; gap: .5rem; margin-bottom: .8rem; }
+  nav button { flex: 1; font-size: 1.05rem; padding: .5rem; }
+  nav button[aria-current="page"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  #familyView .card, #dialer { margin-bottom: .8rem; }
+  .card h3 { margin: 0; font-size: 1.15rem; }
+  .card p { margin: .2rem 0; color: var(--soft); font-size: .95rem; }
+  textarea { font: inherit; color: inherit; width: 100%; margin-top: .25rem; padding: .7rem; border-radius: .7rem; border: 2px solid var(--line); background: var(--bg); }
+  .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+  .chips button, .card .row button { font-size: 1rem; padding: .45rem .8rem; }
+  #events p { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .5rem; color: var(--ink); }
+  #events small { display: block; color: var(--soft); }
   .profile { display: flex; justify-content: space-between; align-items: start; gap: .75rem; font-size: .95rem; }
   .profile p { margin: 0; color: var(--soft); }
   .profile strong { color: var(--ink); display: block; font-size: 1.1rem; }
@@ -35,7 +46,6 @@
   #log { flex: 1; display: flex; flex-direction: column; gap: .7rem; padding: 1rem 0; }
   #log p { margin: 0; max-width: 88%; padding: .75rem 1rem; border-radius: 1.2rem; background: var(--card); border: 1px solid var(--line); align-self: flex-start; border-bottom-left-radius: .3rem; font-size: 1.35rem; }
   #log p.me { align-self: flex-end; background: var(--me); color: var(--me-ink); border-color: var(--me); border-radius: 1.2rem 1.2rem .3rem 1.2rem; }
-  #empty { margin: auto; text-align: center; color: var(--soft); }
   .dock { position: sticky; bottom: 0; background: var(--bg); text-align: center; padding: .5rem 0 calc(1rem + env(safe-area-inset-bottom)); }
   #talk { width: 9rem; height: 9rem; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 700; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; line-height: 1.2; padding: .5rem; }
   #talk svg { width: 2.6rem; height: 2.6rem; fill: currentColor; }
@@ -54,42 +64,80 @@
   </header>
 
   <form id="auth" class="card">
-    <h2 id="title">Sign in</h2>
-    <label>Profile ID <input id="user" autocomplete="username" required></label>
+    <h2 id="title">Family sign in</h2>
+    <label>Family ID <input id="user" autocomplete="username" required></label>
     <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
-    <div id="extra" hidden>
-      <label>Language
-        <select id="language">
-          <option value="te-IN">తెలుగు (Telugu)</option><option value="hi-IN">हिन्दी (Hindi)</option>
-          <option value="en-IN">English</option><option value="ta-IN">தமிழ் (Tamil)</option>
-          <option value="kn-IN">ಕನ್ನಡ (Kannada)</option><option value="ml-IN">മലയാളം (Malayalam)</option>
-          <option value="mr-IN">मराठी (Marathi)</option><option value="bn-IN">বাংলা (Bengali)</option>
-          <option value="gu-IN">ગુજરાતી (Gujarati)</option><option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
-          <option value="od-IN">ଓଡ଼ିଆ (Odia)</option>
-        </select>
-      </label>
-      <label>Home address <input id="address" placeholder="Area, city"></label>
-    </div>
     <button class="primary" id="submit">Sign in</button>
-    <button class="link" type="button" id="switch">Create a new profile</button>
+    <button class="link" type="button" id="switch">Create a family account</button>
   </form>
 
   <main id="app" hidden>
-    <div class="card profile">
-      <p><strong id="who"></strong><span id="home"></span></p>
+    <nav>
+      <button id="tabCall">Call</button>
+      <button id="tabFamily">Family (admin)</button>
       <button id="out">Sign out</button>
-    </div>
-    <div id="log" aria-live="polite"></div>
-    <div class="dock">
-      <button id="talk">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.500-3.500v-6a3.500 3.500 0 0 0-7 0v6A3.500 3.500 0 0 0 12 15Zm6-3.500a1 1 0 1 1 2 0 8 8 0 0 1-7 7.940V22a1 1 0 1 1-2 0v-2.560a8 8 0 0 1-7-7.940 1 1 0 1 1 2 0 6 6 0 0 0 12 0Z"/></svg>
-        <span id="talkText"></span>
-      </button>
-      <div class="row" id="more" hidden>
-        <button id="again"></button>
-        <button id="call"></button>
+    </nav>
+
+    <section id="callView">
+      <form id="dialer" class="card">
+        <h2>Who is calling?</h2>
+        <p>There is no phone line yet: enter the caller's number to try a call.</p>
+        <label>Phone number <input id="number" type="tel" inputmode="tel" required></label>
+        <div class="chips" id="known"></div>
+        <button class="primary">📞 Call</button>
+      </form>
+      <div id="talking" hidden style="flex:1;display:flex;flex-direction:column">
+        <div class="card profile">
+          <p><strong id="who"></strong><span>Recognised by phone number</span></p>
+          <button id="hangup">Hang up</button>
+        </div>
+        <div id="log" aria-live="polite"></div>
+        <div class="dock">
+          <button id="talk">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.500-3.500v-6a3.500 3.500 0 0 0-7 0v6A3.500 3.500 0 0 0 12 15Zm6-3.500a1 1 0 1 1 2 0 8 8 0 0 1-7 7.940V22a1 1 0 1 1-2 0v-2.560a8 8 0 0 1-7-7.940 1 1 0 1 1 2 0 6 6 0 0 0 12 0Z"/></svg>
+            <span id="talkText"></span>
+          </button>
+          <div class="row" id="more" hidden>
+            <button id="again"></button>
+            <button id="call"></button>
+          </div>
+        </div>
       </div>
-    </div>
+    </section>
+
+    <section id="familyView" hidden>
+      <div class="card">
+        <h2>Notifications</h2>
+        <p>Shown here only. Nothing is sent by SMS yet.</p>
+        <div id="events"></div>
+      </div>
+      <div id="parents"></div>
+      <form id="parentForm" class="card">
+        <h2 id="formTitle">Add a parent</h2>
+        <label>Name <input id="pname" required></label>
+        <label>Relation <input id="relation" placeholder="Mother, father…"></label>
+        <label>Their phone numbers (one per line) <textarea id="pphones" rows="2" required></textarea></label>
+        <label>Language
+          <select id="language">
+            <option value="te-IN">తెలుగు (Telugu)</option><option value="hi-IN">हिन्दी (Hindi)</option>
+            <option value="en-IN">English</option><option value="ta-IN">தமிழ் (Tamil)</option>
+            <option value="kn-IN">ಕನ್ನಡ (Kannada)</option><option value="ml-IN">മലയാളം (Malayalam)</option>
+            <option value="mr-IN">मराठी (Marathi)</option><option value="bn-IN">বাংলা (Bengali)</option>
+            <option value="gu-IN">ગુજરાતી (Gujarati)</option><option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
+            <option value="od-IN">ଓଡ଼ିଆ (Odia)</option>
+          </select>
+        </label>
+        <label>Home address <input id="address" placeholder="Area, city" required></label>
+        <label>Notes for the family <textarea id="notes" rows="2" placeholder="Needs help with stairs, usual doctor…"></textarea></label>
+        <button class="primary">Save</button>
+        <button class="link" type="button" id="clear">Clear</button>
+      </form>
+      <form id="contactForm" class="card">
+        <h2>Who gets notified</h2>
+        <label>Family phone numbers (one per line) <textarea id="contacts" rows="2"></textarea></label>
+        <button class="primary">Save numbers</button>
+      </form>
+    </section>
   </main>
 
   <p id="status" role="status"></p>
@@ -110,6 +158,7 @@ const WORDS = {
              done: "हो गया। रद्द करने या दूसरी बुकिंग के लिए दबाएँ।", hint: "शुरू करने के लिए पीला बटन दबाएँ।" },
 };
 let words = WORDS["en-IN"], state = "idle", recorder, player, timer, creating = false, call = 0;
+let family = null, editing = null, refresh;
 
 // idle: no call yet. ready: waiting for the person. rec: recording. busy: waiting for the reply.
 function setState(next, status = "") {
@@ -132,19 +181,105 @@ function hangUp() {
   $("log").textContent = "";
 }
 
-function show(profile) {
+function el(tag, text, parent) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (parent) parent.append(node);
+  return node;
+}
+
+// A null overview means signed out.
+function show(overview) {
+  clearInterval(refresh);
+  family = overview;
+  endCall();
+  $("auth").hidden = !!overview; $("app").hidden = !overview;
+  $("status").textContent = "";
+  if (!overview) return;
+  fill(overview);
+  resetForm();
+  $("contacts").value = overview.contacts.join("\n");
+  tab(overview.parents.length ? "call" : "family");
+  // New notifications appear without reloading. The forms are left alone.
+  refresh = setInterval(async () => {
+    if (!$("familyView").hidden) drawEvents((await post("/family", "{}").catch(() => family)).events);
+  }, 5000);
+}
+
+function tab(name) {
+  $("callView").hidden = name !== "call";
+  $("familyView").hidden = name !== "family";
+  $("tabCall").toggleAttribute("aria-current", false);
+  $("tabFamily").toggleAttribute("aria-current", false);
+  $(name === "call" ? "tabCall" : "tabFamily").setAttribute("aria-current", "page");
+  $("status").textContent = "";
+}
+
+function drawEvents(events) {
+  $("events").textContent = "";
+  if (!events.length) el("p", "Nothing yet.", $("events"));
+  events.forEach(e => {
+    const row = el("p", e.body, $("events"));
+    el("small", e.when + (e.sent_to ? ` · would go to ${e.sent_to}` : " · no family numbers saved"), row);
+  });
+}
+
+function fill(overview) {
+  family = overview;
+  drawEvents(overview.events);
+  $("parents").textContent = ""; $("known").textContent = "";
+  overview.parents.forEach(p => {
+    const card = el("div", "", $("parents")); card.className = "card";
+    el("h3", p.relation ? `${p.name} (${p.relation})` : p.name, card);
+    el("p", `📞 ${p.phones.join(", ")} · ${p.language}`, card);
+    el("p", `🏠 ${p.address}`, card);
+    if (p.notes) el("p", `📝 ${p.notes}`, card);
+    const row = el("div", "", card); row.className = "row";
+    el("button", "Edit", row).onclick = () => edit(p);
+    el("button", "Remove", row).onclick = async () => {
+      if (!confirm(`Remove ${p.name}? Their places and ride history are deleted.`)) return;
+      await save("/parent/delete", { pid: p.pid });
+      resetForm();
+    };
+    p.phones.forEach(number => {
+      const chip = el("button", `${p.name} · ${number}`, $("known")); chip.type = "button";
+      chip.onclick = () => { $("number").value = number; };
+    });
+  });
+}
+
+function edit(p) {
+  editing = p.pid;
+  $("formTitle").textContent = `Edit ${p.name}`;
+  $("pname").value = p.name; $("relation").value = p.relation; $("notes").value = p.notes;
+  $("pphones").value = p.phones.join("\n"); $("language").value = p.language; $("address").value = p.address;
+  $("parentForm").scrollIntoView();
+}
+
+function resetForm() {
+  editing = null;
+  $("parentForm").reset();
+  $("formTitle").textContent = "Add a parent";
+}
+
+async function save(path, body) {
+  $("status").textContent = "Please wait…";
+  try {
+    fill(await post(path, JSON.stringify(body)));
+    $("status").textContent = "Saved.";
+    return true;
+  } catch (e) {
+    if (e.status === 401) show(null);
+    $("status").textContent = e.message;
+    return false;
+  }
+}
+
+function endCall() {
   hangUp();
-  $("auth").hidden = !!profile; $("app").hidden = !profile;
-  words = (profile && WORDS[profile.language]) || WORDS["en-IN"];
+  $("talking").hidden = true; $("dialer").hidden = false;
+  words = WORDS["en-IN"];
   setState("idle");
-  if (!profile) return;
-  $("who").textContent = profile.id;
-  $("home").textContent = profile.home;
-  $("again").textContent = "🔊 " + words.again;
-  $("call").textContent = "↻ " + words.restart;
-  const hint = document.createElement("div");
-  hint.id = "empty"; hint.textContent = words.hint;
-  $("log").append(hint);
 }
 
 async function post(path, body) {
@@ -156,25 +291,23 @@ async function post(path, body) {
 
 $("switch").onclick = () => {
   creating = !creating;
-  $("extra").hidden = !creating; $("address").required = creating;
   $("password").autocomplete = creating ? "new-password" : "current-password";
-  $("title").textContent = creating ? "New profile" : "Sign in";
-  $("submit").textContent = creating ? "Create profile" : "Sign in";
-  $("switch").textContent = creating ? "I already have a profile" : "Create a new profile";
+  $("title").textContent = creating ? "New family account" : "Family sign in";
+  $("submit").textContent = creating ? "Create account" : "Sign in";
+  $("switch").textContent = creating ? "I already have an account" : "Create a family account";
   $("status").textContent = "";
 };
 
 $("auth").onsubmit = async e => {
   e.preventDefault();
   const form = { id: $("user").value, password: $("password").value };
-  if (creating) Object.assign(form, { language: $("language").value, address: $("address").value });
   $("submit").disabled = true;
   $("status").textContent = "Please wait…";
   try {
-    const profile = await post(creating ? "/register" : "/login", JSON.stringify(form));
+    const overview = await post(creating ? "/register" : "/login", JSON.stringify(form));
     $("password").value = "";
     if (creating) $("switch").click();
-    show(profile);
+    show(overview);
   } catch (err) { $("status").textContent = err.message; }
   $("submit").disabled = false;
 };
@@ -183,6 +316,47 @@ $("out").onclick = async () => {
   show(null);
   await post("/logout").catch(() => {});
 };
+
+$("tabCall").onclick = () => tab("call");
+$("tabFamily").onclick = async () => {
+  tab("family");
+  fill(await post("/family", "{}").catch(() => family));
+};
+
+const lines = id => $(id).value.split("\n").map(s => s.trim()).filter(Boolean);
+
+$("parentForm").onsubmit = async e => {
+  e.preventDefault();
+  endCall();
+  const body = { pid: editing, name: $("pname").value, relation: $("relation").value, notes: $("notes").value,
+                 phones: lines("pphones"), language: $("language").value, address: $("address").value };
+  if (await save("/parent/save", body)) resetForm();
+};
+$("clear").onclick = resetForm;
+$("contactForm").onsubmit = async e => {
+  e.preventDefault();
+  if (await save("/contacts/save", { numbers: lines("contacts") })) $("contacts").value = family.contacts.join("\n");
+};
+
+// Recognise the caller, then the assistant speaks first.
+$("dialer").onsubmit = async e => {
+  e.preventDefault();
+  endCall();
+  $("status").textContent = "Ringing…";
+  try {
+    const caller = await post("/call", JSON.stringify({ number: $("number").value }));
+    words = WORDS[caller.language] || WORDS["en-IN"];
+    $("who").textContent = `${caller.name} is calling`;
+    $("again").textContent = "🔊 " + words.again;
+    $("call").textContent = "↻ " + words.restart;
+    $("dialer").hidden = true; $("talking").hidden = false;
+    send("/start");
+  } catch (err) {
+    if (err.status === 401) show(null);
+    $("status").textContent = err.message;
+  }
+};
+$("hangup").onclick = endCall;
 
 function add(text, who) {
   if (!text) return;
@@ -198,7 +372,6 @@ async function send(path, body) {
   try {
     const data = await post(path, body);
     if (mine !== call) return;
-    if ($("empty")) $("empty").remove();
     add(data.heard, "me"); add(data.reply, "");
     player = new Audio("data:audio/wav;base64," + data.audio);
     player.play().catch(() => {});
@@ -263,5 +436,6 @@ $("talk").onclick = () => {
 };
 $("again").onclick = () => { if (player) { player.currentTime = 0; player.play().catch(() => {}); } };
 $("call").onclick = () => { hangUp(); send("/start"); };
+setState("idle");
 </script>
 </html>

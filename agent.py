@@ -307,7 +307,7 @@ class Agent:
         if not ids:
             self.d["misses"] += 1
             if self.d["misses"] >= MAX_MISSES:
-                self.store.message("Your parent needs help choosing a place for a ride.")
+                self.store.message("Needs help choosing a place for a ride.")
                 return {"certainty": "not_found", "note": "Their family has been asked to help. Tell them."}
             return {"certainty": "not_found"}
         # Not certain: the code asks about one place at a time, best first.
