@@ -76,7 +76,7 @@ class Rules(unittest.TestCase):
         call = Call(self.store)
         call.hear(said(drop=dict(place("City Hospital", ["city"]), name="City")))
         reply = call.hear(said(drop=dict(place("Apollo Hospital", ["city"]), name="Apollo")))
-        self.assertIn("do not have Apollo", reply)
+        self.assertIn("could not find Apollo", reply)
         self.assertNotIn("drop", call.d["slots"])
         self.assertIn("City Hospital", call.hear(said(drop=dict(place("City Hospital", ["city"]), name="City"))))
 

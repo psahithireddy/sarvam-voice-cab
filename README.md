@@ -5,7 +5,8 @@ works out the place from past trips, nicknames and landmarks.
 
 **Status:** prototype with typed and tap-to-talk modes. Rides, drivers and fares are mock. No places are preloaded: they are searched live
 within 50 km of home, nearest first, and remembered once a ride is booked.
-Map data (c) OpenStreetMap contributors. Fares use straight-line distance. Encryption of stored data and the family web page are not built yet.
+Map data (c) OpenStreetMap contributors. If it has no match nearby and
+`GOOGLE_PLACES_API_KEY` is set in `.env`, Google Maps (Places API) is used as a backup. Fares use straight-line distance. Encryption of stored data and the family web page are not built yet.
 
 Uses Saaras to listen (falling back to the registered language if it detects another), Sarvam 105B to understand, Mayura to translate and Bulbul to speak.
 

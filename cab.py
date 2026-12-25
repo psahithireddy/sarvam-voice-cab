@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -76,6 +77,53 @@ def rank(place, query, home):
     return group, km_between(home, (place["lat"], place["lon"]))
 
 
+def env_key(name):
+    """Read a key from the environment or .env. Never print it."""
+    env_file = HERE / ".env"
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == name and value.strip():
+                os.environ.setdefault(name, value.strip().strip("\"'"))
+    return os.environ.get(name)
+
+
+def where(area):
+    """Put "in" before an address part, unless it already starts with "behind", "near" and so on."""
+    return area if area.lower().startswith(("behind", "near", "opp", "beside", "next", "above")) else "in " + area
+
+
+def search_google(query, home):
+    """Backup for places OpenStreetMap lacks. Sends the words and a rough area to Google."""
+    key = env_key("GOOGLE_PLACES_API_KEY")
+    if not key:
+        return []
+    centre = {"latitude": round(home[0], 2), "longitude": round(home[1], 2)}
+    request = urllib.request.Request(
+        "https://places.googleapis.com/v1/places:searchText",
+        data=json.dumps({"textQuery": query, "regionCode": "IN", "languageCode": "en", "pageSize": 5,
+                         "locationBias": {"circle": {"center": centre, "radius": RADIUS_KM * 1000.0}}}).encode(),
+        headers={"Content-Type": "application/json", "X-Goog-Api-Key": key,
+                 "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,"
+                                     "places.location,places.primaryType"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            rows = json.load(response).get("places", [])
+    except urllib.error.HTTPError as error:
+        print("Google search failed: HTTP", error.code)
+        return []
+    found = []
+    for row in rows:
+        address = [x.strip() for x in row.get("formattedAddress", "").split(",")]
+        found.append({"id": "map-g-" + row["id"], "name": row["displayName"]["text"],
+                      "category": row.get("primaryType", ""), "named": True,
+                      "landmark": where(", ".join(address[-5:-3] or address[:2])),
+                      "lat": row["location"]["latitude"], "lon": row["location"]["longitude"],
+                      "nicknames": []})
+    near = [f for f in found if km_between(home, (f["lat"], f["lon"])) <= RADIUS_KM]
+    return near[:3]  # Google's order is by relevance
+
+
 def search_map(query, home):
     """Live OpenStreetMap search around home, nearest first. Sends the words and a rough area."""
     lat, lon = round(home[0], 2), round(home[1], 2)
@@ -83,6 +131,10 @@ def search_map(query, home):
     box = "{},{},{},{}".format(lon - dlon, lat + dlat, lon + dlon, lat - dlat)
     found = [as_place(r) for r in osm(query, viewbox=box, bounded=1, limit=20)]
     near = [f for f in found if km_between(home, (f["lat"], f["lon"])) <= RADIUS_KM]
+    if not near:
+        backup = search_google(query, home)
+        if backup:
+            return backup
     if not near:  # a longer trip: look across India
         near = [as_place(r) for r in osm(query, limit=5)]
     near.sort(key=lambda f: rank(f, query, home))
@@ -341,7 +393,7 @@ class Call:
                     d["guess"], d["misses"] = {"slot": slot, "queue": found, "mention": mention}, 0
                     continue
                 self.store.message("Please add this place: " + mention["words"])
-                return ("I do not have {} saved. I have asked your family to add it. "
+                return ("I could not find {} on the map. I have asked your family to add it. "
                         "Please tell me another place.".format(mention["words"]))
             if kind == "ask" and not result:
                 # Nothing saved fits these words, so try the map before guessing.
@@ -488,12 +540,7 @@ def grounded(meaning, said):
 
 class Sarvam:
     def __init__(self):
-        env_file = HERE / ".env"
-        if env_file.exists():
-            for line in env_file.read_text().splitlines():
-                name, _, value = line.partition("=")
-                if name.strip() == "SARVAM_API_KEY" and value.strip():
-                    os.environ.setdefault("SARVAM_API_KEY", value.strip().strip("\"'"))
+        env_key("SARVAM_API_KEY")
         if not os.environ.get("SARVAM_API_KEY"):
             raise SystemExit("SARVAM_API_KEY is not set. Add it to .env.")
         from sarvamai import SarvamAI
