@@ -7,7 +7,7 @@ import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from cab import Call, Sarvam, Store, search_map
+from cab import PLACES, Call, Sarvam, Store, search_map
 
 HERE = Path(__file__).parent
 PORT = 8000
@@ -99,8 +99,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     store = Store()
-    if not store.language():
-        raise SystemExit("Register the parent's language first: python3 cab.py --register te-IN")
+    if not store.language() or "home" not in PLACES:
+        raise SystemExit('Register first: python3 cab.py --register te-IN "home area, city"')
     server = HTTPServer(("127.0.0.1", PORT), Handler)
     server.session = Session(Voice(), store)
     print("Open http://localhost:%d" % PORT)

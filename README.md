@@ -3,8 +3,9 @@
 A parent says where to go in their own words ("monna poina doctor"), and the app
 works out the place from past trips, nicknames and landmarks.
 
-**Status:** prototype with typed and tap-to-talk modes. Rides, drivers, saved places and fares are all mock.
-Places that are not saved are searched on OpenStreetMap (data (c) OpenStreetMap contributors). Encryption of stored data and the family web page are not built yet.
+**Status:** prototype with typed and tap-to-talk modes. Rides, drivers and fares are mock. No places are preloaded: they are searched live
+within 50 km of home, nearest first, and remembered once a ride is booked.
+Map data (c) OpenStreetMap contributors. Fares use straight-line distance. Encryption of stored data and the family web page are not built yet.
 
 Uses Saaras to listen (falling back to the registered language if it detects another), Sarvam 105B to understand, Mayura to translate and Bulbul to speak.
 
@@ -12,7 +13,7 @@ Uses Saaras to listen (falling back to the registered language if it detects ano
 
     pip3 install sarvamai
     echo "SARVAM_API_KEY=your-key" > .env
-    python3 cab.py --register te-IN Hyderabad   # once: language and city
+    python3 cab.py --register te-IN "Ameerpet, Hyderabad"   # once: language and home
     python3 cab.py            # type as the parent; "cut" drops the call
     python3 voice.py          # talk instead: open http://localhost:8000
     python3 cab.py --family   # bookings, messages, learned nicknames

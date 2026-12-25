@@ -10,15 +10,15 @@ import os
 import re
 import sqlite3
 import sys
+import time
 import urllib.parse
 import urllib.request
 import uuid
-import zlib
 from pathlib import Path
 
 HERE = Path(__file__).parent
-DATA = json.loads((HERE / "places.json").read_text())
-PLACES = {p["id"]: p for p in DATA["places"]}
+PLACES = {}  # filled from the parent's own bookings and from live map searches
+RADIUS_KM = 50  # most rides are within this distance of home
 LANGUAGES = "en-IN te-IN hi-IN ta-IN kn-IN ml-IN mr-IN bn-IN gu-IN pa-IN od-IN".split()
 # name: (seats, base fare, fare per km)
 VEHICLES = {"auto": (3, 30, 15), "car": (4, 60, 20), "large car": (6, 90, 28)}
@@ -32,32 +32,71 @@ def norm(words):
     return " ".join(re.sub(r"[.,!?\"']", " ", (words or "").lower()).split())
 
 
-def search_map(query, area):
-    """Real places from OpenStreetMap. Only the place name and city are sent."""
-    url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
-        {"q": "{}, {}".format(query, area), "format": "jsonv2", "limit": 3,
-         "countrycodes": "in", "accept-language": "en"})
-    request = urllib.request.Request(url, headers={"User-Agent": "cab-voice-hackathon-demo"})
+def km_between(a, b):
+    lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = (math.sin((lat2 - lat1) / 2) ** 2
+         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2)
+    return 12742 * math.asin(math.sqrt(h))
+
+
+def osm(query, **extra):
+    params = dict({"q": query, "format": "jsonv2", "countrycodes": "in", "accept-language": "en"}, **extra)
+    request = urllib.request.Request(
+        "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(params),
+        headers={"User-Agent": "cab-voice-hackathon-demo"})
+    wait = 1.1 - (time.monotonic() - osm.last)  # the free service allows one request a second
+    if wait > 0:
+        time.sleep(wait)
+    osm.last = time.monotonic()
     with urllib.request.urlopen(request, timeout=10) as response:
-        rows = json.load(response)
-    found = []
-    for row in rows:
-        parts = [x.strip() for x in row["display_name"].split(",")]
-        key = "map-{}".format(row["place_id"])
-        # Distances stay mock: the parent's home is not a real location.
-        found.append({"id": key, "name": parts[0], "category": row.get("type", ""),
-                      "landmark": "in " + ", ".join(parts[1:3]),
-                      "x": 3 + zlib.crc32(key.encode()) % 8, "y": 0, "nicknames": []})
-    return found
+        return json.load(response)
+
+
+osm.last = 0.0
+
+
+def as_place(row):
+    parts = [x.strip() for x in row["display_name"].split(",")]
+    return {"id": "map-{}".format(row["place_id"]), "name": parts[0], "category": row.get("type", ""),
+            "named": bool(row.get("name")),
+            "landmark": "in " + ", ".join(parts[1:3]), "lat": float(row["lat"]), "lon": float(row["lon"]),
+            "nicknames": []}
+
+
+def rank(place, query, home):
+    """An exact name first, then named places, then unnamed ones. Nearest first in each group."""
+    plain = lambda words: " ".join(w.rstrip("s") for w in norm(words).split())
+    kind = plain(place["category"].replace("_", " "))
+    if not place["named"] or plain(place["name"]) == kind:  # a bare "hospital" says nothing
+        group = 2
+    elif plain(place["name"]) == plain(query) and plain(query) != kind:
+        group = 0
+    else:
+        group = 1
+    return group, km_between(home, (place["lat"], place["lon"]))
+
+
+def search_map(query, home):
+    """Live OpenStreetMap search around home, nearest first. Sends the words and a rough area."""
+    lat, lon = round(home[0], 2), round(home[1], 2)
+    dlat, dlon = RADIUS_KM / 111, RADIUS_KM / (111 * math.cos(math.radians(lat)))
+    box = "{},{},{},{}".format(lon - dlon, lat + dlat, lon + dlon, lat - dlat)
+    found = [as_place(r) for r in osm(query, viewbox=box, bounded=1, limit=20)]
+    near = [f for f in found if km_between(home, (f["lat"], f["lon"])) <= RADIUS_KM]
+    if not near:  # a longer trip: look across India
+        near = [as_place(r) for r in osm(query, limit=5)]
+    near.sort(key=lambda f: rank(f, query, home))
+    unique = {}
+    for f in near:
+        unique.setdefault((f["name"], f["landmark"]), f)
+    return list(unique.values())[:3]
 
 
 class Store:
-    def __init__(self, path=HERE / "cab.db"):
+    def __init__(self, path=HERE / "memory.db"):
         self.db = sqlite3.connect(str(path))
-        fresh = not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='trips'").fetchone()
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS profile(language TEXT);
-            CREATE TABLE IF NOT EXISTS area(name TEXT);
             CREATE TABLE IF NOT EXISTS places(id TEXT PRIMARY KEY, body TEXT);
             CREATE TABLE IF NOT EXISTS trips(place TEXT, day TEXT);
             CREATE TABLE IF NOT EXISTS nicknames(words TEXT, place TEXT, source TEXT, UNIQUE(words, place));
@@ -65,20 +104,20 @@ class Store:
             CREATE TABLE IF NOT EXISTS bookings(draft_id TEXT UNIQUE, details TEXT, created TEXT);
             CREATE TABLE IF NOT EXISTS messages(body TEXT, created TEXT);
         """)
-        if fresh:
-            today = dt.date.today()
-            for place, ago in DATA["trips_days_ago"]:
-                self.db.execute("INSERT INTO trips VALUES(?,?)", (place, str(today - dt.timedelta(ago))))
-            for p in PLACES.values():
-                for words in p["nicknames"]:
-                    self.db.execute("INSERT INTO nicknames VALUES(?,?,'family')", (norm(words), p["id"]))
         self.db.commit()
         for (body,) in self.run("SELECT body FROM places"):
-            PLACES.setdefault(json.loads(body)["id"], json.loads(body))
+            place = json.loads(body)
+            PLACES[place["id"]] = place
 
-    def area(self):
-        rows = self.run("SELECT name FROM area")
-        return rows[0][0] if rows else "Hyderabad"
+    def add_place(self, place):
+        PLACES[place["id"]] = place
+        self.run("INSERT OR REPLACE INTO places VALUES(?,?)", place["id"], json.dumps(place))
+
+    def point(self, place):
+        return PLACES[place]["lat"], PLACES[place]["lon"]
+
+    def distance(self, a, b):
+        return km_between(self.point(a), self.point(b))
 
     def run(self, sql, *args):
         rows = self.db.execute(sql, args).fetchall()
@@ -97,8 +136,7 @@ class Store:
 
     def known(self):
         """The parent's saved places. Unconfirmed search results are not included."""
-        saved = {p for (p,) in self.run("SELECT id FROM places")}
-        return [i for i in PLACES if not i.startswith("map-") or i in saved]
+        return [p for (p,) in self.run("SELECT id FROM places")]
 
     def visits(self, place, days=None):
         today = dt.date.today()
@@ -142,7 +180,7 @@ def resolve(store, mention):
         cands = [p for p in cands if store.visits(p, days)] or cands
     if len(cands) == 1:
         return "sure", cands[0]
-    ranked = sorted(cands, key=store.visits, reverse=True)
+    ranked = sorted(cands, key=lambda p: (-store.visits(p), store.distance("home", p)))
     if len(ranked) > 1:
         first, second = store.visits(ranked[0]), store.visits(ranked[1])
         if first >= 2 and first >= 2 * second:
@@ -151,12 +189,14 @@ def resolve(store, mention):
 
 
 def fare(vehicle, a, b):
-    km = max(1, math.dist((PLACES[a]["x"], PLACES[a]["y"]), (PLACES[b]["x"], PLACES[b]["y"])))
+    km = max(1, km_between((PLACES[a]["lat"], PLACES[a]["lon"]), (PLACES[b]["lat"], PLACES[b]["lon"])))
     _, base, per_km = VEHICLES[vehicle]
     return int(round(base + per_km * km))
 
 
 def label(place):
+    if place == "home":
+        return "your home"
     return "{}, {}".format(PLACES[place]["name"], PLACES[place]["landmark"])
 
 
@@ -267,7 +307,10 @@ class Call:
         elif answer == "no" and not changed and not d["guess"] and "drop" in d["slots"] and not d["riders"]:
             # They rejected the place we assumed: ask by landmark instead.
             wrong = d["slots"].pop("drop")["id"]
-            d["guess"] = {"slot": "drop", "queue": [x for x in self.everywhere() if x != wrong], "mention": {}}
+            queue = [x for x in self.everywhere() if x != wrong]
+            if not queue:
+                return self.not_found()
+            d["guess"] = {"slot": "drop", "queue": queue, "mention": {}}
             return self.ask_guess()
 
         if d["guess"] and not mentions:
@@ -300,7 +343,7 @@ class Call:
                 self.store.message("Please add this place: " + mention["words"])
                 return ("I do not have {} saved. I have asked your family to add it. "
                         "Please tell me another place.".format(mention["words"]))
-            if kind == "ask" and not result and not mention.get("generic"):
+            if kind == "ask" and not result:
                 # Nothing saved fits these words, so try the map before guessing.
                 found = self.look_up(mention)
                 if found:
@@ -308,13 +351,15 @@ class Call:
                     continue
             if kind == "ask":
                 queue = result or self.everywhere()
+                if not queue:
+                    return self.not_found()
                 d["guess"] = {"slot": slot, "queue": queue, "mention": mention}
             else:
                 self.fill(slot, result, mention)
         if d["guess"]:
             return self.ask_guess()
         if not changed and "drop" not in d["slots"]:
-            if answer == "unknown":
+            if answer == "unknown" and self.everywhere():
                 d["guess"] = {"slot": "drop", "queue": self.everywhere(), "mention": {}}
                 return self.ask_guess()
             return "Where do you want to go?"
@@ -324,8 +369,8 @@ class Call:
         if not self.search:
             return []
         try:
-            for query in (mention.get("words"), mention.get("name")):
-                places = self.search(query, self.store.area()) if query else []
+            for query in dict.fromkeys(mention.get(k) for k in ("query", "words", "name")):
+                places = self.search(query, self.store.point("home")) if query else []
                 if places:
                     for p in places:
                         PLACES[p["id"]] = self.d["found"][p["id"]] = p
@@ -333,6 +378,9 @@ class Call:
         except (OSError, ValueError, KeyError) as error:
             print("Map search failed:", type(error).__name__)
         return []
+
+    def not_found(self):
+        return "I could not find that near your home. Please tell me the name or the area."
 
     def everywhere(self):
         return sorted((p for p in self.store.known() if p != "home"), key=self.store.visits, reverse=True)
@@ -343,8 +391,11 @@ class Call:
         self.d["guess"], self.d["misses"] = None, 0
 
     def ask_guess(self):
-        place = PLACES[self.d["guess"]["queue"][0]]
-        return "Is your destination {}, which is {}?".format(place["name"], place["landmark"])
+        key = self.d["guess"]["queue"][0]
+        place = PLACES[key]
+        away = max(1, round(self.store.distance("home", key)))
+        return "Is your destination {}, which is {}, {} km from home?".format(
+            place["name"], place["landmark"], away)
 
     def give_up(self):
         self.d["guess"], self.d["misses"] = None, 0
@@ -389,8 +440,7 @@ class Call:
             self.store.message("Ride booked. " + details)
             for slot in d["slots"].values():
                 if slot["id"] in d["found"]:  # a new place the parent confirmed
-                    self.store.run("INSERT OR IGNORE INTO places VALUES(?,?)",
-                                   slot["id"], json.dumps(PLACES[slot["id"]]))
+                    self.store.add_place(PLACES[slot["id"]])
                 if slot["words"] and slot["learn"]:
                     self.store.run("INSERT OR IGNORE INTO nicknames VALUES(?,?,'learned')",
                                    norm(slot["words"]), slot["id"])
@@ -403,11 +453,12 @@ Extract only what is in that sentence. The question they were asked is context o
 Reply with JSON only:
 {"answer": "yes"|"no"|"unknown"|null, "drop": mention|null, "pickup": mention|null,
  "riders": number|null, "vehicle": "auto"|"car"|"large car"|null, "cancel": bool}
-mention = {"words": string, "name": string|null, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
+mention = {"words": string, "query": string, "name": string|null, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
 Rules:
 - drop: wherever they want to go. Any sentence naming or describing a destination MUST have a drop.
 - name: the proper name of a particular place or person in it, always written in English letters ("KIMS", "Apollo", "Rao"). null for a type or description such as "hospital", "BP doctor" or "eye doctor".
 - If they say "not X, Y", the drop is Y.
+- query: what to type into an English map search, such as "eye hospital", "temple", "KIMS Hospital", "Charminar".
 - words: copied exactly from the sentence, same script, without time words or "take me to".
 - generic: true if words only name a type of place, such as "doctor" or "temple".
 - days_ago: only for a past visit described by time. "monna" (Telugu) is [1,5]; "last week" is [5,14].
@@ -416,8 +467,8 @@ Rules:
 - cancel: true if they ask to cancel or stop the ride or booking.
 - riders counts the speaker. "iddaram" and "do log" are 2.
 Examples:
-"monna poina doctor daggariki vellali" -> {"answer":null,"drop":{"words":"doctor","name":null,"generic":true,"days_ago":[1,5],"places":["rao","vision"]},"pickup":null,"riders":null,"vehicle":null}
-"Apollo Hospital ki vellali" -> {"answer":null,"drop":{"words":"Apollo Hospital","name":"Apollo","generic":false,"days_ago":null,"places":[]},"pickup":null,"riders":null,"vehicle":null}
+"monna poina doctor daggariki vellali" -> {"answer":null,"drop":{"words":"doctor","query":"doctor","name":null,"generic":true,"days_ago":[1,5],"places":[]},"pickup":null,"riders":null,"vehicle":null}
+"Apollo Hospital ki vellali" -> {"answer":null,"drop":{"words":"Apollo Hospital","query":"Apollo Hospital","name":"Apollo","generic":false,"days_ago":null,"places":[]},"pickup":null,"riders":null,"vehicle":null}
 "iddaram" -> {"answer":null,"drop":null,"pickup":null,"riders":2,"vehicle":null}
 "haan" -> {"answer":"yes","drop":null,"pickup":null,"riders":null,"vehicle":null}
 Places:
@@ -498,14 +549,20 @@ def main():
 
     if "--register" in sys.argv:
         values = sys.argv[sys.argv.index("--register") + 1:]
-        store.register((values or [""])[0])
-        if len(values) > 1:
-            store.run("DELETE FROM area")
-            store.run("INSERT INTO area VALUES(?)", values[1])
+        if len(values) < 2:
+            raise SystemExit('Use: python3 cab.py --register te-IN "home area, city"')
+        store.register(values[0])
+        rows = osm(values[1], limit=1)
+        if not rows:
+            raise SystemExit("Could not find that home address. Try the area and city.")
+        home = as_place(rows[0])
+        home.update(id="home", name="Home", category="home", landmark=home["landmark"])
+        store.add_place(home)
+        print("Home set to:", rows[0]["display_name"])
         return print("Registered language:", store.language())
     language = store.language()
-    if not language:
-        raise SystemExit("Register the parent's language first: python3 cab.py --register te-IN")
+    if not language or "home" not in PLACES:
+        raise SystemExit('Register first: python3 cab.py --register te-IN "home area, city"')
 
     sarvam, call = Sarvam(), Call(store, search_map)
     question = call.start()

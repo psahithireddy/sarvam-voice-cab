@@ -1,7 +1,8 @@
 """Checks the booking rules without calling Sarvam."""
+import datetime as dt
 import unittest
 
-from cab import Call, Store
+from cab import PLACES, Call, Store, rank
 from voice import Session
 
 
@@ -15,7 +16,18 @@ def place(words, ids, generic=False, days_ago=None):
 
 class Rules(unittest.TestCase):
     def setUp(self):
+        PLACES.clear()
         self.store = Store(":memory:")
+        # Sample data for tests only. The app itself starts empty.
+        for key, name, category, lat in (
+                ("home", "Home", "home", 17.40), ("rao", "Dr. Rao Clinic", "doctor", 17.41),
+                ("vision", "Vision Eye Clinic", "eye doctor", 17.43), ("city", "City Hospital", "hospital", 17.45),
+                ("temple", "Ram Temple", "temple", 17.42), ("shiva", "Shiva Temple", "temple", 17.47)):
+            self.store.add_place({"id": key, "name": name, "category": category, "landmark": "in Test Area",
+                                  "lat": lat, "lon": 78.45, "nicknames": []})
+        for key, ago in (("rao", 2), ("rao", 32), ("rao", 61), ("vision", 20), ("temple", 7)):
+            self.store.run("INSERT INTO trips VALUES(?,?)", key, str(dt.date.today() - dt.timedelta(ago)))
+        self.store.run("INSERT INTO nicknames VALUES('gudi', 'temple', 'family')")
 
     def count(self, table):
         return self.store.run("SELECT COUNT(*) FROM " + table)[0][0]
@@ -75,16 +87,16 @@ class Rules(unittest.TestCase):
     def test_new_place_is_searched_read_back_and_saved(self):
         def search(query, area):
             return [{"id": "map-1", "name": "Test Clinic", "category": "clinic",
-                     "landmark": "in Test Road", "x": 4, "y": 0, "nicknames": []}]
+                     "landmark": "in Test Road", "lat": 17.44, "lon": 78.45, "nicknames": []}]
         call = Call(self.store, search)
         mention = dict(place("Test Clinic", []), name="Test")
         self.assertIn("Test Clinic", call.hear(said(drop=mention)))
-        self.assertEqual(self.count("places"), 0)
+        self.assertNotIn("map-1", self.store.known())
         call.hear(said("yes"))
         call.hear(said(riders=2))
         call.hear(said(vehicle="auto"))
         call.hear(said("yes"))
-        self.assertEqual(self.count("places"), 1)
+        self.assertIn("map-1", self.store.known())
         self.assertEqual(self.store.nickname_places("test clinic"), ["map-1"])
 
     def test_cancelling_a_booked_ride_asks_first_then_confirms(self):
@@ -99,6 +111,18 @@ class Rules(unittest.TestCase):
         call, _ = self.to_confirm(place("BP doctor", ["rao"]))
         self.assertEqual(call.hear(said(cancel=True)), "Cancelled. Nothing was booked.")
         self.assertEqual(self.count("bookings") + self.count("drafts"), 0)
+
+    def test_with_nothing_saved_it_asks_for_a_name_not_a_made_up_place(self):
+        self.store.run("DELETE FROM places WHERE id<>'home'")
+        self.assertIn("could not find", Call(self.store).hear(said(drop=place("doctor", [], True))))
+
+    def test_search_results_rank_exact_name_then_distance(self):
+        def found(name, lat, named=True, category="hospital"):
+            return {"name": name, "lat": lat, "lon": 78.45, "named": named, "category": category}
+        rows = [found("hospital", 17.40, named=False), found("KIMS Annexe", 17.41),
+                found("KIMS Hospitals", 17.50), found("KIMS Hospital", 17.44)]
+        rows.sort(key=lambda f: rank(f, "KIMS Hospital", (17.40, 78.45)))
+        self.assertEqual([f["name"] for f in rows], ["KIMS Hospital", "KIMS Hospitals", "KIMS Annexe", "hospital"])
 
     def test_only_a_clean_yes_books(self):
         call, _ = self.to_confirm(place("BP doctor", ["rao"]))
