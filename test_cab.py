@@ -29,6 +29,11 @@ class Rules(unittest.TestCase):
         _, reply = self.to_confirm(place("doctor", ["rao", "vision"], True, [1, 5]))
         self.assertIn("Dr. Rao Clinic", reply)
 
+    def test_language_is_set_at_registration(self):
+        self.assertIsNone(self.store.language())
+        self.store.register("te-IN")
+        self.assertEqual(self.store.language(), "te-IN")
+
     def test_only_a_clean_yes_books(self):
         call, _ = self.to_confirm(place("BP doctor", ["rao"]))
         call.hear(said())

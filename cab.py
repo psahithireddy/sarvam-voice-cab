@@ -16,6 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 DATA = json.loads((HERE / "places.json").read_text())
 PLACES = {p["id"]: p for p in DATA["places"]}
+LANGUAGES = "en-IN te-IN hi-IN ta-IN kn-IN ml-IN mr-IN bn-IN gu-IN pa-IN od-IN".split()
 # name: (seats, base fare, fare per km)
 VEHICLES = {"auto": (3, 30, 15), "car": (4, 60, 20), "large car": (6, 90, 28)}
 DRAFT_MINUTES = 15
@@ -31,6 +32,7 @@ class Store:
         self.db = sqlite3.connect(str(path))
         fresh = not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='trips'").fetchone()
         self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS profile(language TEXT);
             CREATE TABLE IF NOT EXISTS trips(place TEXT, day TEXT);
             CREATE TABLE IF NOT EXISTS nicknames(words TEXT, place TEXT, source TEXT, UNIQUE(words, place));
             CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, body TEXT, updated TEXT);
@@ -50,6 +52,16 @@ class Store:
         rows = self.db.execute(sql, args).fetchall()
         self.db.commit()
         return rows
+
+    def register(self, language):
+        if language not in LANGUAGES:
+            raise SystemExit("Choose one of: " + " ".join(LANGUAGES))
+        self.run("DELETE FROM profile")
+        self.run("INSERT INTO profile VALUES(?)", language)
+
+    def language(self):
+        rows = self.run("SELECT language FROM profile")
+        return rows[0][0] if rows else None
 
     def visits(self, place, days=None):
         today = dt.date.today()
@@ -267,8 +279,7 @@ class Call:
 PROMPT = """Extract information from ONE sentence spoken by an elderly person booking a cab. The sentence may be in any Indian language, in native or Roman script, or in English.
 Extract only what is in that sentence. The question they were asked is context only: never copy anything from it.
 Reply with JSON only:
-{"language": "en-IN"|"te-IN"|"hi-IN"|"ta-IN"|"kn-IN"|"ml-IN"|"mr-IN"|"bn-IN"|"gu-IN"|"pa-IN"|"od-IN",
- "answer": "yes"|"no"|"unknown"|null, "drop": mention|null, "pickup": mention|null,
+{"answer": "yes"|"no"|"unknown"|null, "drop": mention|null, "pickup": mention|null,
  "riders": number|null, "vehicle": "auto"|"car"|"large car"|null}
 mention = {"words": string, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
 Rules:
@@ -280,9 +291,9 @@ Rules:
 - answer: "yes" only if the sentence itself agrees. "no" if it refuses or says wait. "unknown" only if they say they do not know. Otherwise null.
 - riders counts the speaker. "iddaram" and "do log" are 2.
 Examples:
-"monna poina doctor daggariki vellali" -> {"language":"te-IN","answer":null,"drop":{"words":"doctor","generic":true,"days_ago":[1,5],"places":["rao","vision"]},"pickup":null,"riders":null,"vehicle":null}
-"iddaram" -> {"language":"te-IN","answer":null,"drop":null,"pickup":null,"riders":2,"vehicle":null}
-"haan" -> {"language":"hi-IN","answer":"yes","drop":null,"pickup":null,"riders":null,"vehicle":null}
+"monna poina doctor daggariki vellali" -> {"answer":null,"drop":{"words":"doctor","generic":true,"days_ago":[1,5],"places":["rao","vision"]},"pickup":null,"riders":null,"vehicle":null}
+"iddaram" -> {"answer":null,"drop":null,"pickup":null,"riders":2,"vehicle":null}
+"haan" -> {"answer":"yes","drop":null,"pickup":null,"riders":null,"vehicle":null}
 Places:
 """
 
@@ -356,9 +367,16 @@ def main():
         store.run("DELETE FROM nicknames WHERE words=? AND source='learned'", words)
         return family(store)
 
-    sarvam, call, language = Sarvam(), Call(store), None
+    if "--register" in sys.argv:
+        store.register((sys.argv[sys.argv.index("--register") + 1:] or [""])[0])
+        return print("Registered language:", store.language())
+    language = store.language()
+    if not language:
+        raise SystemExit("Register the parent's language first: python3 cab.py --register te-IN")
+
+    sarvam, call = Sarvam(), Call(store)
     question = call.start()
-    print("Assistant:", question)
+    print("Assistant:", sarvam.say(question, language))
     print("(Type as the parent. 'cut' drops the call.)")
     while not call.done:
         try:
@@ -371,7 +389,6 @@ def main():
             continue
         try:
             meaning = sarvam.understand(store, question, said)
-            language = language or meaning.get("language")
             question = call.hear(meaning)
             print("Assistant:", sarvam.say(question, language))
         except Exception as error:  # keep the call alive; the draft is already saved

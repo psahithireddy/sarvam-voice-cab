@@ -12,6 +12,7 @@ Uses Sarvam 105B to understand the request and Mayura to translate replies.
 
     pip3 install sarvamai
     echo "SARVAM_API_KEY=your-key" > .env
+    python3 cab.py --register te-IN   # once, when the parent is signed up
     python3 cab.py            # type as the parent; "cut" drops the call
     python3 cab.py --family   # bookings, messages, learned nicknames
     python3 -m unittest test_cab
