@@ -1,3 +1,4 @@
 .env
 cab.db
 __pycache__/
+.claude/
