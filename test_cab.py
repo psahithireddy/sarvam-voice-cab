@@ -1,8 +1,9 @@
 """Checks the booking rules without calling Sarvam."""
 import datetime as dt
+import tempfile
 import unittest
 
-from cab import PLACES, Call, Store, rank
+from cab import Accounts, Call, Store, rank, vehicle_said
 from voice import Session
 
 
@@ -16,7 +17,6 @@ def place(words, ids, generic=False, days_ago=None):
 
 class Rules(unittest.TestCase):
     def setUp(self):
-        PLACES.clear()
         self.store = Store(":memory:")
         # Sample data for tests only. The app itself starts empty.
         for key, name, category, lat in (
@@ -36,6 +36,7 @@ class Rules(unittest.TestCase):
         call = Call(self.store)
         call.hear(said(drop=mention))
         call.hear(said(riders=2))
+        call.hear(said("yes"))  # pickup from home
         return call, call.hear(said(vehicle="auto"))
 
     def test_past_visit_picks_the_recent_doctor(self):
@@ -94,6 +95,7 @@ class Rules(unittest.TestCase):
         self.assertNotIn("map-1", self.store.known())
         call.hear(said("yes"))
         call.hear(said(riders=2))
+        call.hear(said("yes"))
         call.hear(said(vehicle="auto"))
         call.hear(said("yes"))
         self.assertIn("map-1", self.store.known())
@@ -166,6 +168,57 @@ class Rules(unittest.TestCase):
         call.hear(said("no"))
         self.assertIn("family", call.hear(said("no")))
         self.assertEqual(self.count("messages"), 1)
+
+    def test_pickup_from_home_is_confirmed(self):
+        call = Call(self.store)
+        call.hear(said(drop=place("BP doctor", ["rao"])))
+        self.assertIn("pick you up from your home", call.hear(said(riders=2)))
+        self.assertIn("pick you up from your home", call.hear(said()))
+        self.assertIn("Which vehicle", call.hear(said("yes")))
+
+    def test_pickup_elsewhere(self):
+        call = Call(self.store)
+        call.hear(said(drop=place("BP doctor", ["rao"])))
+        call.hear(said(riders=2))
+        self.assertEqual(call.hear(said("no")), "Where should we pick you up from?")
+        # The model may report a bare place name as a destination.
+        call.hear(said(drop=place("gudi", ["temple"])))
+        reply = call.hear(said(vehicle="auto"))
+        self.assertIn("pickup is Ram Temple", reply)
+        self.assertIn("destination is Dr. Rao Clinic", reply)
+
+    def test_going_home_asks_where_to_pick_up(self):
+        call = Call(self.store)
+        call.hear(said(drop=dict(place("intiki", []), query="home")))
+        self.assertEqual(call.hear(said(riders=1)), "Where should we pick you up from?")
+
+    def test_plain_vehicle_words_are_read_in_code(self):
+        for said_words, vehicle in (("కారు", "car"), ("పెద్ద కారు", "large car"), ("ఆటో లో", "auto"),
+                                    ("auto kaadu car", None), ("card", None)):
+            self.assertEqual(vehicle_said(said_words), vehicle, said_words)
+
+    def test_profiles_sign_in_and_keep_separate_memory(self):
+        def geocode(address, **extra):
+            return [{"place_id": 1, "display_name": address + ", India", "name": address,
+                     "lat": "17.4", "lon": "78.4"}]
+
+        with tempfile.TemporaryDirectory() as folder:
+            accounts = Accounts(folder)
+            amma = accounts.register("amma", "test-pass-1", "te-IN", "Test Area, Test City", geocode)
+            nanna = accounts.register("nanna", "test-pass-2", "hi-IN", "Other Area, Test City", geocode)
+            amma.run("INSERT INTO nicknames VALUES('gudi', 'x', 'learned')")
+            self.assertEqual(nanna.nickname_places("gudi"), [])
+            self.assertIsNone(accounts.login("amma", "test-pass-2"))
+            self.assertIsNone(accounts.login("nobody", "test-pass-1"))
+            again = accounts.login("AMMA", "test-pass-1")
+            self.assertEqual(again.language(), "te-IN")
+            self.assertIn("Test Area", again.places["home"]["address"])
+            for bad in (("amma", "test-pass-1"), ("../x", "test-pass-1"), ("appa", "1")):
+                with self.assertRaises(ValueError):
+                    accounts.register(*bad, "te-IN", "Test Area", geocode)
+            for store in (amma, nanna, again):
+                store.db.close()
+            accounts.db.close()
 
 
 if __name__ == "__main__":

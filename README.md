@@ -14,8 +14,14 @@ Uses Saaras to listen (falling back to the registered language if it detects ano
 
     pip3 install sarvamai
     echo "SARVAM_API_KEY=your-key" > .env
-    python3 cab.py --register te-IN "Ameerpet, Hyderabad"   # once: language and home
-    python3 cab.py            # type as the parent; "cut" drops the call
-    python3 voice.py          # talk instead: open http://localhost:8000
-    python3 cab.py --family   # bookings, messages, learned nicknames
+    python3 voice.py          # open http://localhost:8000, create a profile, talk
+    python3 cab.py --register amma te-IN "Ameerpet, Hyderabad"   # or create one here
+    python3 cab.py --user amma            # type as the parent; "cut" drops the call
+    python3 cab.py --user amma --family   # bookings, messages, learned nicknames
     python3 -m unittest test_cab
+
+## Profiles (demo sign-in only)
+
+Each profile has an ID, a password, a default language and a home address, and its
+own memory file (places, trips, nicknames). Passwords are stored hashed, but this is
+not real authentication: it runs only on this machine, so do not reuse a real password.

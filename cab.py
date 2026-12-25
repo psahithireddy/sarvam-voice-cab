@@ -4,6 +4,9 @@ Code controls the steps and the memory. Sarvam 105B only reads what was said,
 and Sarvam Translate words the replies. Storage is not encrypted yet.
 """
 import datetime as dt
+import getpass
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -18,7 +21,6 @@ import uuid
 from pathlib import Path
 
 HERE = Path(__file__).parent
-PLACES = {}  # filled from the parent's own bookings and from live map searches
 RADIUS_KM = 50  # most rides are within this distance of home
 LANGUAGES = "en-IN te-IN hi-IN ta-IN kn-IN ml-IN mr-IN bn-IN gu-IN pa-IN od-IN".split()
 # name: (seats, base fare, fare per km)
@@ -145,7 +147,10 @@ def search_map(query, home):
 
 
 class Store:
-    def __init__(self, path=HERE / "memory.db"):
+    """One profile's memory. Each profile has its own file, so nothing is shared."""
+
+    def __init__(self, path):
+        self.places = {}  # this profile's bookings and live map searches
         self.db = sqlite3.connect(str(path))
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS profile(language TEXT);
@@ -159,14 +164,14 @@ class Store:
         self.db.commit()
         for (body,) in self.run("SELECT body FROM places"):
             place = json.loads(body)
-            PLACES[place["id"]] = place
+            self.places[place["id"]] = place
 
     def add_place(self, place):
-        PLACES[place["id"]] = place
+        self.places[place["id"]] = place
         self.run("INSERT OR REPLACE INTO places VALUES(?,?)", place["id"], json.dumps(place))
 
     def point(self, place):
-        return PLACES[place]["lat"], PLACES[place]["lon"]
+        return self.places[place]["lat"], self.places[place]["lon"]
 
     def distance(self, a, b):
         return km_between(self.point(a), self.point(b))
@@ -207,13 +212,13 @@ class Store:
 
 
 def has_name(store, place, name):
-    known = [PLACES[place]["name"]] + store.nicknames(place)
+    known = [store.places[place]["name"]] + store.nicknames(place)
     return any(" {} ".format(norm(name)) in " {} ".format(norm(k)) for k in known)
 
 
 def resolve(store, mention):
     """Return ('sure' | 'likely', place_id) or ('ask', [candidate ids])."""
-    cands = [p for p in mention.get("places") or [] if p in PLACES]
+    cands = [p for p in mention.get("places") or [] if p in store.places]
     named = store.nickname_places(mention.get("words"))
     if named:
         cands = named
@@ -226,7 +231,7 @@ def resolve(store, mention):
         # "hospital" means every saved hospital, even if the model listed only one.
         word = " {} ".format(norm(mention.get("words")))
         cands += [i for i in store.known()
-                  if i not in cands and word in " {} ".format(PLACES[i]["category"])]
+                  if i not in cands and word in " {} ".format(store.places[i]["category"])]
     days = mention.get("days_ago")
     if days:
         cands = [p for p in cands if store.visits(p, days)] or cands
@@ -240,16 +245,67 @@ def resolve(store, mention):
     return "ask", ranked
 
 
-def fare(vehicle, a, b):
-    km = max(1, km_between((PLACES[a]["lat"], PLACES[a]["lon"]), (PLACES[b]["lat"], PLACES[b]["lon"])))
+def fare(store, vehicle, a, b):
     _, base, per_km = VEHICLES[vehicle]
-    return int(round(base + per_km * km))
+    return int(round(base + per_km * max(1, store.distance(a, b))))
 
 
-def label(place):
+def label(store, place):
     if place == "home":
         return "your home"
-    return "{}, {}".format(PLACES[place]["name"], PLACES[place]["landmark"])
+    return "{}, {}".format(store.places[place]["name"], store.places[place]["landmark"])
+
+
+ID_PATTERN = r"[a-z0-9_-]{3,30}"
+
+
+class Accounts:
+    """Demo sign-in: an ID and a password, stored hashed. Not real authentication."""
+
+    def __init__(self, folder=HERE):
+        self.folder = Path(folder)
+        self.db = sqlite3.connect(str(self.folder / "accounts.db"))
+        self.db.execute("CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, salt BLOB, hash BLOB)")
+
+    def store(self, user):
+        return Store(self.folder / "profile-{}.db".format(user))
+
+    def digest(self, password, salt):
+        return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100_000)
+
+    def register(self, user, password, language, address, geocode=None):
+        """Create a profile. Raises ValueError with a message fit to show."""
+        user, address = user.strip().lower(), address.strip()
+        if not re.fullmatch(ID_PATTERN, user):
+            raise ValueError("ID: 3 to 30 letters, numbers, - or _.")
+        if len(password) < 4:
+            raise ValueError("Password: at least 4 characters.")
+        if language not in LANGUAGES:
+            raise ValueError("Choose one of: " + " ".join(LANGUAGES))
+        if self.db.execute("SELECT 1 FROM users WHERE id=?", (user,)).fetchone():
+            raise ValueError("That ID is taken.")
+        rows = (geocode or osm)(address, limit=1) if address else []
+        if not rows:
+            raise ValueError("Could not find that home address. Try the area and city.")
+        home = as_place(rows[0])
+        # Read back the words the person gave, not the map's long ward names.
+        home.update(id="home", name="Home", category="home", address=rows[0]["display_name"],
+                    landmark=where(address))
+        store = self.store(user)
+        store.register(language)
+        store.add_place(home)
+        salt = os.urandom(16)
+        self.db.execute("INSERT INTO users VALUES(?,?,?)", (user, salt, self.digest(password, salt)))
+        self.db.commit()
+        return store
+
+    def login(self, user, password):
+        """Return the profile's Store, or None if the ID or password is wrong."""
+        user = user.strip().lower()
+        row = self.db.execute("SELECT salt, hash FROM users WHERE id=?", (user,)).fetchone()
+        if row and hmac.compare_digest(self.digest(password, row[0]), row[1]):
+            return self.store(user)
+        return None
 
 
 class Call:
@@ -266,10 +322,10 @@ class Call:
         saved = self.store.run("SELECT body FROM drafts WHERE updated>? ORDER BY updated DESC", limit)
         if saved:
             self.d = json.loads(saved[0][0])
-            PLACES.update(self.d.get("found", {}))
+            self.store.places.update(self.d.get("found", {}))
             self.d["resume_to"], self.d["stage"] = self.d["stage"], "resume"
             drop = self.d["slots"].get("drop")
-            where = " to " + PLACES[drop["id"]]["name"] if drop else ""
+            where = " to " + self.store.places[drop["id"]]["name"] if drop else ""
             return "Your last call was cut. Shall we continue your trip{}?".format(where)
         if ride:
             return "You already have a ride. {} Do you need another one?".format(ride[0][0])
@@ -325,6 +381,8 @@ class Call:
             return self.cancel_ride(answer)
         if u.get("cancel"):
             return self.cancel_request()
+        if d.get("asking") == "pickup_where" and not d["guess"] and u.get("drop") and not u.get("pickup"):
+            u = dict(u, pickup=u["drop"], drop=None)  # a bare place name answers the pickup question
         mentions = {k: u[k] for k in ("pickup", "drop") if u.get(k)}
 
         if d["stage"] == "resume":
@@ -342,12 +400,23 @@ class Call:
                        or (u.get("riders") and int(u["riders"]) != d["riders"])
                        or (u.get("vehicle") and u["vehicle"] != d["vehicle"]))
 
+        if d.get("asking") and not d["guess"] and not changed:
+            if d["asking"] == "pickup_where":
+                return "Where should we pick you up from?"
+            if answer == "yes":
+                self.fill("pickup", "home", {})
+            elif answer == "no":
+                d["asking"] = "pickup_where"
+                return "Where should we pick you up from?"
+            return self.next_question()
+
         if d["stage"] == "confirm":
             # Only a clean yes books. A yes that also changes something is read back again.
             if answer == "yes" and not changed:
                 return self.book()
             if answer == "no" and not changed:
                 slot = d["slots"].pop("drop")
+                d["slots"].pop("pickup", None)  # ask again for the new trip
                 if slot.get("words"):
                     self.store.run("DELETE FROM nicknames WHERE words=? AND place=? AND source='learned'",
                                    norm(slot["words"]), slot["id"])
@@ -385,6 +454,9 @@ class Call:
 
         for slot, mention in mentions.items():
             d["guess"] = None
+            if norm(mention.get("query")) in ("home", "my home"):
+                self.fill(slot, "home", {})
+                continue
             kind, result = resolve(self.store, mention)
             if kind == "unknown":
                 d["slots"].pop(slot, None)
@@ -392,6 +464,8 @@ class Call:
                 if found:
                     d["guess"], d["misses"] = {"slot": slot, "queue": found, "mention": mention}, 0
                     continue
+                if slot == "pickup":
+                    d["asking"] = "pickup_where"
                 self.store.message("Please add this place: " + mention["words"])
                 return ("I could not find {} on the map. I have asked your family to add it. "
                         "Please tell me another place.".format(mention["words"]))
@@ -425,7 +499,7 @@ class Call:
                 places = self.search(query, self.store.point("home")) if query else []
                 if places:
                     for p in places:
-                        PLACES[p["id"]] = self.d["found"][p["id"]] = p
+                        self.store.places[p["id"]] = self.d["found"][p["id"]] = p
                     return [p["id"] for p in places]
         except (OSError, ValueError, KeyError) as error:
             print("Map search failed:", type(error).__name__)
@@ -444,10 +518,11 @@ class Call:
 
     def ask_guess(self):
         key = self.d["guess"]["queue"][0]
-        place = PLACES[key]
+        place = self.store.places[key]
         away = max(1, round(self.store.distance("home", key)))
-        return "Is your destination {}, which is {}, {} km from home?".format(
-            place["name"], place["landmark"], away)
+        what = "pickup" if self.d["guess"]["slot"] == "pickup" else "destination"
+        return "Is your {} {}, which is {}, {} km from home?".format(
+            what, place["name"], place["landmark"], away)
 
     def give_up(self):
         self.d["guess"], self.d["misses"] = None, 0
@@ -456,43 +531,52 @@ class Call:
 
     def next_question(self):
         d = self.d
+        d["asking"] = None
         if "drop" not in d["slots"]:
             return "Where do you want to go?"
         drop = d["slots"]["drop"]["id"]
-        pickup = d["slots"].get("pickup", {}).get("id", "home")
+        pickup = d["slots"].get("pickup", {}).get("id")
         if pickup == drop:
             del d["slots"]["drop"]
             return "The pickup and destination are the same. Where do you want to go?"
         if not d["riders"]:
-            return "Your destination is {}. How many people will travel?".format(label(drop))
+            return "Your destination is {}. How many people will travel?".format(label(self.store, drop))
         fits = [v for v, spec in VEHICLES.items() if spec[0] >= d["riders"]]
         if not fits:
             d["riders"] = None
             return "One vehicle takes at most 6 people. How many will go in this one?"
+        if not pickup:
+            if drop == "home":
+                d["asking"] = "pickup_where"
+                return "Where should we pick you up from?"
+            d["asking"] = "pickup_home"
+            return "Should we pick you up from your home {}?".format(self.store.places["home"]["landmark"])
         if d["vehicle"] not in fits:
             d["vehicle"] = fits[0] if len(fits) == 1 else None
         if not d["vehicle"]:
-            options = ", ".join("{} Rs {}".format(v, fare(v, pickup, drop)) for v in fits)
+            options = ", ".join("{} Rs {}".format(v, fare(self.store, v, pickup, drop)) for v in fits)
             return "Which vehicle do you want? {}.".format(options)
         d["stage"] = "confirm"
         return ("Your pickup is {}. Your destination is {}. Passengers: {}. Vehicle: {}. "
                 "Fare: Rs {}. Should I book it?").format(
-            label(pickup), label(drop), d["riders"], d["vehicle"], fare(d["vehicle"], pickup, drop))
+            label(self.store, pickup), label(self.store, drop), d["riders"], d["vehicle"],
+            fare(self.store, d["vehicle"], pickup, drop))
 
     def book(self):
         d = self.d
-        drop = d["slots"]["drop"]
+        drop, pickup = d["slots"]["drop"], d["slots"]["pickup"]
         number = int(d["id"][:6], 16)
         details = ("Your driver Suresh will arrive in {} minutes. Vehicle: {}, number TS09 {:04d}. "
-                   "Destination: {}.").format(
-            4 + number % 6, d["vehicle"], number % 10000, PLACES[drop["id"]]["name"])
+                   "Pickup: {}. Destination: {}.").format(
+            4 + number % 6, d["vehicle"], number % 10000, label(self.store, pickup["id"]),
+            label(self.store, drop["id"]))
         if not self.store.run("SELECT 1 FROM bookings WHERE draft_id=?", d["id"]):
             self.store.run("INSERT INTO bookings VALUES(?,?,?)", d["id"], details, str(dt.datetime.now()))
             self.store.run("INSERT INTO trips VALUES(?,?)", drop["id"], str(dt.date.today()))
             self.store.message("Ride booked. " + details)
             for slot in d["slots"].values():
                 if slot["id"] in d["found"]:  # a new place the parent confirmed
-                    self.store.add_place(PLACES[slot["id"]])
+                    self.store.add_place(self.store.places[slot["id"]])
                 if slot["words"] and slot["learn"]:
                     self.store.run("INSERT OR IGNORE INTO nicknames VALUES(?,?,'learned')",
                                    norm(slot["words"]), slot["id"])
@@ -508,6 +592,8 @@ Reply with JSON only:
 mention = {"words": string, "query": string, "name": string|null, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
 Rules:
 - drop: wherever they want to go. Any sentence naming or describing a destination MUST have a drop.
+- pickup: where to pick them up from ("... nundi", "... se", "from ..."). If the question asked where to pick them up, the place they name is the pickup.
+- If they mean their own home ("intiki", "ghar se"), query is "home".
 - name: the proper name of a particular place or person in it, always written in English letters ("KIMS", "Apollo", "Rao"). null for a type or description such as "hospital", "BP doctor" or "eye doctor".
 - If they say "not X, Y", the drop is Y.
 - query: what to type into an English map search, such as "eye hospital", "temple", "KIMS Hospital", "Charminar".
@@ -527,10 +613,26 @@ Places:
 """
 
 
+# The model once read "కారు" (car) as auto, so plain vehicle words are checked in code.
+VEHICLE_WORDS = {"auto": ("auto", "ఆటో", "ऑटो"), "car": ("car", "కారు", "कार")}
+LARGE_WORDS = ("large", "big", "పెద్ద", "बड़ी")
+
+
+def vehicle_said(said):
+    """The one vehicle named in the sentence, or None if none or both are named."""
+    words = norm(said).split()
+    found = [kind for kind, names in VEHICLE_WORDS.items()
+             if any(w == n or (not n.isascii() and w.startswith(n)) for w in words for n in names)]
+    if len(found) != 1:
+        return None
+    return "large car" if found == ["car"] and any(w in LARGE_WORDS for w in words) else found[0]
+
+
 def grounded(meaning, said):
     """Ignore any place the model reports that the parent did not actually say."""
     if any(word in norm(said) for word in CANCEL_WORDS):
         meaning["cancel"] = True
+    meaning["vehicle"] = vehicle_said(said) or meaning.get("vehicle")
     for slot in ("pickup", "drop"):
         mention = meaning.get(slot)
         if mention and (not norm(mention.get("words")) or norm(mention["words"]) not in norm(said)):
@@ -556,7 +658,7 @@ class Sarvam:
         places = "\n".join(json.dumps({"id": i, "name": p["name"], "category": p["category"],
                                        "landmark": p["landmark"], "nicknames": store.nicknames(i)},
                                       ensure_ascii=False)
-                           for i, p in ((i, PLACES[i]) for i in store.known()))
+                           for i, p in ((i, store.places[i]) for i in store.known()))
         text = self.chat(PROMPT + places, "Question asked: {}\nThey said: {}".format(question, said))
         found = re.search(r"\{.*\}", text, re.S)
         try:
@@ -586,31 +688,30 @@ def family(store):
 
 
 def main():
-    store = Store()
-    if "--family" in sys.argv:
+    args = sys.argv[1:]
+    accounts = Accounts()
+    if "--register" in args:
+        values = args[args.index("--register") + 1:]
+        if len(values) < 3:
+            raise SystemExit('Use: python3 cab.py --register <id> te-IN "home area, city"')
+        try:
+            store = accounts.register(values[0], getpass.getpass("New password: "), values[1], values[2])
+        except ValueError as error:
+            raise SystemExit(str(error))
+        return print("Profile created. Home:", store.places["home"]["address"])
+    if "--user" not in args[:-1]:
+        raise SystemExit('Use: python3 cab.py --user <id>   (create one with --register)')
+    store = accounts.login(args[args.index("--user") + 1], getpass.getpass("Password: "))
+    if not store:
+        raise SystemExit("Wrong ID or password.")
+    if "--family" in args:
         return family(store)
-    if "--forget" in sys.argv:
-        words = norm(sys.argv[sys.argv.index("--forget") + 1])
+    if "--forget" in args:
+        words = norm(args[args.index("--forget") + 1])
         store.run("DELETE FROM nicknames WHERE words=? AND source='learned'", words)
         return family(store)
 
-    if "--register" in sys.argv:
-        values = sys.argv[sys.argv.index("--register") + 1:]
-        if len(values) < 2:
-            raise SystemExit('Use: python3 cab.py --register te-IN "home area, city"')
-        store.register(values[0])
-        rows = osm(values[1], limit=1)
-        if not rows:
-            raise SystemExit("Could not find that home address. Try the area and city.")
-        home = as_place(rows[0])
-        home.update(id="home", name="Home", category="home", landmark=home["landmark"])
-        store.add_place(home)
-        print("Home set to:", rows[0]["display_name"])
-        return print("Registered language:", store.language())
     language = store.language()
-    if not language or "home" not in PLACES:
-        raise SystemExit('Register first: python3 cab.py --register te-IN "home area, city"')
-
     sarvam, call = Sarvam(), Call(store, search_map)
     question = call.start()
     print("Assistant:", sarvam.say(question, language))

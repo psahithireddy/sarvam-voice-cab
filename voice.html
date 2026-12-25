@@ -7,16 +7,79 @@
   button { width: 100%; font-size: 1.5rem; padding: 1.2rem; margin: .4rem 0; border-radius: 1rem; }
   #log p { padding: .6rem .8rem; border-radius: .8rem; background: #eee; color: #111; }
   #log p.me { background: #dbeafe; text-align: right; }
+  input, select { width: 100%; box-sizing: border-box; font-size: 1.2rem; padding: .7rem; margin: .3rem 0; }
+  [hidden] { display: none; }
 </style>
 <h1>Cab by voice</h1>
 <p>Rides, drivers and fares are mock. Place search: &copy; OpenStreetMap contributors, and Google Maps.</p>
-<button id="call">Start call</button>
-<button id="talk" disabled>Tap to talk</button>
+<form id="auth">
+  <input id="user" placeholder="Profile ID" autocomplete="username" required>
+  <input id="password" type="password" placeholder="Password (demo only, do not reuse one)" autocomplete="current-password" required>
+  <div id="extra" hidden>
+    <select id="language">
+      <option value="te-IN">తెలుగు (Telugu)</option><option value="hi-IN">हिन्दी (Hindi)</option>
+      <option value="en-IN">English</option><option value="ta-IN">தமிழ் (Tamil)</option>
+      <option value="kn-IN">ಕನ್ನಡ (Kannada)</option><option value="ml-IN">മലയാളം (Malayalam)</option>
+      <option value="mr-IN">मराठी (Marathi)</option><option value="bn-IN">বাংলা (Bengali)</option>
+      <option value="gu-IN">ગુજરાતી (Gujarati)</option><option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
+      <option value="od-IN">ଓଡ଼ିଆ (Odia)</option>
+    </select>
+    <input id="address" placeholder="Home address: area, city">
+  </div>
+  <button id="submit">Sign in</button>
+  <button type="button" id="switch">New profile</button>
+</form>
+<div id="app" hidden>
+  <p id="who"></p>
+  <button id="call">Start call</button>
+  <button id="talk" disabled>Tap to talk</button>
+  <button id="out">Sign out</button>
+</div>
 <p id="status" role="status"></p>
 <div id="log"></div>
 <script>
 const $ = id => document.getElementById(id);
-let recorder, player, timer;
+let recorder, player, timer, creating = false;
+
+function show(profile) {
+  $("auth").hidden = !!profile; $("app").hidden = !profile;
+  $("log").textContent = ""; $("status").textContent = ""; $("talk").disabled = true;
+  if (profile) $("who").textContent = `${profile.id} · ${profile.language} · Home: ${profile.home}`;
+}
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "X-Cab": "1" }, body });
+  const data = await r.json();
+  if (!r.ok) throw Object.assign(new Error(data.error || "Something went wrong. Please try again."), { status: r.status });
+  return data;
+}
+
+$("switch").onclick = () => {
+  creating = !creating;
+  $("extra").hidden = !creating; $("address").required = creating;
+  $("submit").textContent = creating ? "Create profile" : "Sign in";
+  $("switch").textContent = creating ? "I have a profile" : "New profile";
+  $("status").textContent = "";
+};
+
+$("auth").onsubmit = async e => {
+  e.preventDefault();
+  const form = { id: $("user").value, password: $("password").value };
+  if (creating) Object.assign(form, { language: $("language").value, address: $("address").value });
+  $("status").textContent = "Please wait...";
+  try {
+    const profile = await post(creating ? "/register" : "/login", JSON.stringify(form));
+    $("password").value = "";
+    if (creating) $("switch").click();
+    show(profile);
+  } catch (err) { $("status").textContent = err.message; }
+};
+
+$("out").onclick = async () => {
+  if (player) player.pause();
+  await post("/logout").catch(() => {});
+  show(null);
+};
 
 function add(text, who) {
   if (!text) return;
@@ -30,16 +93,15 @@ async function send(path, body) {
   $("status").textContent = "Thinking...";
   $("talk").disabled = true;
   try {
-    const r = await fetch(path, { method: "POST", headers: { "X-Cab": "1" }, body });
-    if (!r.ok) throw new Error();
-    const data = await r.json();
+    const data = await post(path, body);
     add(data.heard, "me"); add(data.reply, "");
     player = new Audio("data:audio/wav;base64," + data.audio);
     player.play().catch(() => {});
     $("status").textContent = data.done ? "Done. Tap to talk to cancel or book another." : "";
     $("talk").disabled = false;
   } catch (e) {
-    $("status").textContent = "Something went wrong. Please try again.";
+    if (e.status === 401) show(null);
+    $("status").textContent = e.message;
     $("talk").disabled = false;
   }
 }

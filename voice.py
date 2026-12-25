@@ -2,12 +2,13 @@
 
     python3 voice.py      then open http://localhost:8000
 """
-import base64
 import json
+import secrets
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from cab import PLACES, Call, Sarvam, Store, search_map
+from cab import Accounts, Call, Sarvam, search_map
 
 HERE = Path(__file__).parent
 PORT = 8000
@@ -67,15 +68,26 @@ class Session:
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, status, body, kind="application/json"):
+    def send(self, status, body, kind="application/json", cookie=None):
         self.send_response(status)
         self.send_header("Content-Type", kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if cookie is not None:
+            age = "" if cookie else "; Max-Age=0"
+            self.send_header("Set-Cookie", "cab={}; HttpOnly; SameSite=Strict; Path=/{}".format(cookie, age))
         self.end_headers()
         self.wfile.write(body)
 
+    def reply(self, status, data, cookie=None):
+        self.send(status, json.dumps(data).encode(), cookie=cookie)
+
     def local(self):
-        return self.headers.get("Host") in ("localhost:%d" % PORT, "127.0.0.1:%d" % PORT)
+        port = self.server.server_address[1]
+        return self.headers.get("Host") in ("localhost:%d" % port, "127.0.0.1:%d" % port)
+
+    def token(self):
+        found = SimpleCookie(self.headers.get("Cookie", "")).get("cab")
+        return found.value if found else None
 
     def do_GET(self):
         if self.path != "/" or not self.local():
@@ -89,20 +101,45 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, b"{}")
         body = self.rfile.read(size)
         try:
-            session = self.server.session
-            result = session.start() if self.path == "/start" else session.turn(body)
-            self.send(200, json.dumps(result).encode())
+            if self.path in ("/register", "/login"):
+                return self.sign_in(json.loads(body))
+            if self.path == "/logout":
+                self.server.sessions.pop(self.token(), None)
+                return self.reply(200, {}, cookie="")
+            session = self.server.sessions.get(self.token())
+            if not session:
+                return self.reply(401, {"error": "Please sign in."})
+            self.reply(200, session.start() if self.path == "/start" else session.turn(body))
         except Exception as error:
             print("Request failed:", type(error).__name__)
             self.send(500, b"{}")
 
+    def sign_in(self, form):
+        accounts, user, password = self.server.accounts, str(form.get("id", "")), str(form.get("password", ""))
+        if self.path == "/register":
+            try:
+                store = accounts.register(user, password, form.get("language"), str(form.get("address", "")))
+            except ValueError as error:
+                return self.reply(400, {"error": str(error)})
+        else:
+            store = accounts.login(user, password)
+            if not store:
+                return self.reply(401, {"error": "Wrong ID or password."})
+        token = secrets.token_urlsafe(32)
+        self.server.sessions.pop(self.token(), None)
+        self.server.sessions[token] = Session(self.server.sarvam, store)
+        self.reply(200, {"id": user.strip().lower(), "language": store.language(),
+                         "home": store.places["home"]["address"]}, cookie=token)
+
+
+def serve(sarvam, accounts, port=PORT):
+    server = HTTPServer(("127.0.0.1", port), Handler)
+    server.sarvam, server.accounts, server.sessions = sarvam, accounts, {}
+    return server
+
 
 def main():
-    store = Store()
-    if not store.language() or "home" not in PLACES:
-        raise SystemExit('Register first: python3 cab.py --register te-IN "home area, city"')
-    server = HTTPServer(("127.0.0.1", PORT), Handler)
-    server.session = Session(Voice(), store)
+    server = serve(Voice(), Accounts())
     print("Open http://localhost:%d" % PORT)
     server.serve_forever()
 
