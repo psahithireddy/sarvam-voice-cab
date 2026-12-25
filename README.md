@@ -6,7 +6,7 @@ works out the place from past trips, nicknames and landmarks.
 **Status:** prototype with typed and tap-to-talk modes. Rides, drivers, saved places and fares are all mock.
 Places that are not saved are searched on OpenStreetMap (data (c) OpenStreetMap contributors). Encryption of stored data and the family web page are not built yet.
 
-Uses Saaras to listen and detect the language, Sarvam 105B to understand, Mayura to translate and Bulbul to speak.
+Uses Saaras to listen (falling back to the registered language if it detects another), Sarvam 105B to understand, Mayura to translate and Bulbul to speak.
 
 ## Run
 

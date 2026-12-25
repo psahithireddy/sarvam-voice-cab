@@ -2,7 +2,7 @@
 import unittest
 
 from cab import Call, Store
-from voice import next_language
+from voice import Session
 
 
 def said(answer=None, **kw):
@@ -35,9 +35,30 @@ class Rules(unittest.TestCase):
         self.store.register("te-IN")
         self.assertEqual(self.store.language(), "te-IN")
 
-    def test_language_follows_sentences_not_single_words(self):
-        self.assertEqual(next_language("te-IN", "en-IN", "Auto."), "te-IN")
-        self.assertEqual(next_language("te-IN", "hi-IN", "mujhe mandir jaana hai"), "hi-IN")
+    def test_other_language_falls_back_and_noise_changes_nothing(self):
+        asked = []
+
+        class Fake:
+            def listen(self, wav, language="unknown"):
+                asked.append(language)
+                return "mmm", "ta-IN" if language == "unknown" else language
+
+            def understand(self, store, question, heard):
+                return {}
+
+            def say(self, english, language):
+                return english
+
+            def speak(self, text, language):
+                return ""
+
+        self.store.register("te-IN")
+        session = Session(Fake(), self.store, None)
+        first = session.start()["reply"]
+        again = session.turn(b"")["reply"]
+        self.assertEqual(asked, ["unknown", "te-IN"])
+        self.assertEqual(again, "Sorry, I did not understand. " + first)
+        self.assertEqual(self.count("bookings"), 0)
 
     def test_a_named_place_is_never_swapped_for_a_similar_one(self):
         call = Call(self.store)
