@@ -5,6 +5,7 @@ Demo sign-in only. Notifications are recorded and shown in the app; nothing is s
 import datetime as dt
 import hashlib
 import hmac
+import json
 import os
 import re
 import sqlite3
@@ -41,8 +42,14 @@ class Accounts:
                                                name TEXT, relation TEXT, notes TEXT);
             CREATE TABLE IF NOT EXISTS phones(number TEXT PRIMARY KEY, pid INTEGER);
             CREATE TABLE IF NOT EXISTS contacts(family TEXT, number TEXT, UNIQUE(family, number));
+            -- pids is a JSON list of the parents they hear about; NULL means all, including new ones.
+            CREATE TABLE IF NOT EXISTS watchers(family TEXT, number TEXT, name TEXT, pids TEXT,
+                                                UNIQUE(family, number));
             CREATE TABLE IF NOT EXISTS events(family TEXT, pid INTEGER, body TEXT, sent_to TEXT, created TEXT);
         """)
+        # Numbers saved before there were names keep hearing about everyone.
+        self.db.execute("INSERT OR IGNORE INTO watchers SELECT family, number, '', NULL FROM contacts")
+        self.db.execute("DELETE FROM contacts")
         self.db.commit()
 
     def run(self, sql, *args):
@@ -164,25 +171,48 @@ class Accounts:
 
     # --- notifications ---
 
-    def contacts(self, family):
-        return [n for (n,) in self.run("SELECT number FROM contacts WHERE family=?", family)]
+    def watchers(self, family):
+        return [{"name": name, "number": number, "pids": json.loads(pids) if pids else None}
+                for name, number, pids in self.run(
+                    "SELECT name, number, pids FROM watchers WHERE family=? ORDER BY rowid", family)]
 
-    def save_contacts(self, family, numbers):
-        numbers = phones(numbers)
-        self.run("DELETE FROM contacts WHERE family=?", family)
-        for number in numbers:
-            self.run("INSERT INTO contacts VALUES(?,?)", family, number)
+    def save_watcher(self, family, form):
+        """Add someone to notify, or change them. Their number identifies them."""
+        name, number = str(form.get("name", "")).strip(), phone(form.get("number"))
+        if not name:
+            raise ValueError("Enter the name of the person to notify.")
+        pids = form.get("pids")
+        if pids is not None:
+            pids = [self.owns(family, pid) for pid in pids]
+            if not pids:
+                raise ValueError("Choose at least one parent for them to hear about.")
+        old = form.get("old_number")
+        if old and phone(old) != number:
+            self.delete_watcher(family, old)
+        self.run("INSERT OR REPLACE INTO watchers VALUES(?,?,?,?)",
+                 family, number, name, None if pids is None else json.dumps(pids))
+
+    def delete_watcher(self, family, number):
+        self.run("DELETE FROM watchers WHERE family=? AND number=?", family, phone(number))
 
     def notify(self, family, pid, body):
-        """Record a notification for the family. A real app would send it to these numbers."""
-        text = "{}: {}".format(self.parent_name(pid), body)
-        self.run("INSERT INTO events VALUES(?,?,?,?,?)", family, pid, text,
-                 ", ".join(self.contacts(family)), dt.datetime.now().strftime("%d %b, %H:%M"))
+        """Record a notification. A real app would send it to the people who follow this parent."""
+        sent_to = ", ".join("{} ({})".format(w["name"] or "Family", w["number"]) for w in self.watchers(family)
+                            if w["pids"] is None or pid in w["pids"])
+        self.run("INSERT INTO events VALUES(?,?,?,?,?)", family, pid,
+                 "{}: {}".format(self.parent_name(pid), body), sent_to,
+                 dt.datetime.now().strftime("%d %b, %H:%M"))
 
-    def events(self, family):
-        return [{"body": b, "sent_to": s, "when": w} for b, s, w in self.run(
-            "SELECT body, sent_to, created FROM events WHERE family=? ORDER BY rowid DESC LIMIT 30", family)]
+    def events(self, family, pid=None):
+        """Newest first: everything for the family, or one parent's history."""
+        if pid is None:
+            rows = self.run("SELECT body, sent_to, created FROM events WHERE family=? "
+                            "ORDER BY rowid DESC LIMIT 30", family)
+        else:
+            rows = self.run("SELECT body, sent_to, created FROM events WHERE family=? AND pid=? "
+                            "ORDER BY rowid DESC LIMIT 100", family, self.owns(family, pid))
+        return [{"body": b, "sent_to": s, "when": w} for b, s, w in rows]
 
     def overview(self, family):
-        return {"id": family, "parents": self.parents(family), "contacts": self.contacts(family),
+        return {"id": family, "parents": self.parents(family), "watchers": self.watchers(family),
                 "events": self.events(family)}

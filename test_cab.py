@@ -258,14 +258,35 @@ class Families(unittest.TestCase):
 
     def test_the_family_is_notified(self):
         pid = self.accounts.save_parent("reddy", self.AMMA, geocode)
-        self.accounts.save_contacts("reddy", ["9000000005"])
+        self.accounts.save_watcher("reddy", {"name": "Me", "number": "9000000005"})
         store = self.accounts.store(pid)
         store.on_message = lambda body: self.accounts.notify("reddy", pid, body)
         store.message("Ride booked.")
         store.db.close()
         [event] = self.accounts.events("reddy")
-        self.assertEqual((event["body"], event["sent_to"]), ("Amma: Ride booked.", "9000000005"))
+        self.assertEqual((event["body"], event["sent_to"]), ("Amma: Ride booked.", "Me (9000000005)"))
         self.assertEqual(self.accounts.events("other"), [])
+
+    def test_each_person_hears_only_about_the_parents_they_choose(self):
+        amma = self.accounts.save_parent("reddy", self.AMMA, geocode)
+        nanna = self.accounts.save_parent("reddy", dict(self.AMMA, name="Nanna", phones=["9000000004"]), geocode)
+        self.accounts.save_watcher("reddy", {"name": "Me", "number": "9000000005", "pids": [amma]})
+        self.accounts.save_watcher("reddy", {"name": "Husband", "number": "9000000006", "pids": None})
+        self.accounts.notify("reddy", amma, "Ride booked.")
+        self.accounts.notify("reddy", nanna, "Called.")
+        [called, booked] = self.accounts.events("reddy")
+        self.assertEqual(booked["sent_to"], "Me (9000000005), Husband (9000000006)")
+        self.assertEqual(called["sent_to"], "Husband (9000000006)")
+        self.assertEqual([e["body"] for e in self.accounts.events("reddy", nanna)], ["Nanna: Called."])
+        with self.assertRaises(ValueError):
+            self.accounts.events("other", amma)
+        for bad in ({"name": "X", "number": "9000000007", "pids": [amma]},):
+            with self.assertRaises(ValueError):
+                self.accounts.save_watcher("other", bad)
+        self.accounts.save_watcher("reddy", {"old_number": "9000000005", "name": "Me", "number": "9000000008"})
+        self.assertEqual([w["number"] for w in self.accounts.watchers("reddy")], ["9000000006", "9000000008"])
+        self.accounts.delete_watcher("reddy", "9000000006")
+        self.assertEqual(len(self.accounts.watchers("reddy")), 1)
 
     def test_the_web_server_recognises_the_caller(self):
         class Fake:

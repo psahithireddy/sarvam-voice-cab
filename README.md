@@ -54,7 +54,8 @@ The app works out the place, reads the trip back, and books only after a clear y
 - One family account adds its parents: name, relation, phone numbers (more than one), language,
   home address and notes. Parents never need a password.
 - A caller is recognised by phone number, which loads their language, home, places and nicknames.
-- The family is notified in the app when a parent calls, books, cancels or needs help.
+- Add each person to notify (you, your husband) and choose which parents they hear about.
+- Each parent has a History tab with their calls, rides, cancellations and requests for help.
 - Each parent's memory is separate, and one number can belong to only one parent.
 
 ## Sarvam products used

@@ -139,8 +139,12 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/parent/delete":
             accounts.delete_parent(family, form.get("pid"))
             signed["call"] = None
-        elif self.path == "/contacts/save":
-            accounts.save_contacts(family, form.get("numbers"))
+        elif self.path == "/watcher/save":
+            accounts.save_watcher(family, form)
+        elif self.path == "/watcher/delete":
+            accounts.delete_watcher(family, form.get("number"))
+        elif self.path == "/history":
+            return self.reply(200, {"events": accounts.events(family, form.get("pid"))})
         elif self.path != "/family":
             return self.send(404, b"{}")
         self.reply(200, accounts.overview(family))

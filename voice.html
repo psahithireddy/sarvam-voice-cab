@@ -36,8 +36,14 @@
   textarea { font: inherit; color: inherit; width: 100%; margin-top: .25rem; padding: .7rem; border-radius: .7rem; border: 2px solid var(--line); background: var(--bg); }
   .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
   .chips button, .card .row button { font-size: 1rem; padding: .45rem .8rem; }
-  #events p { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .5rem; color: var(--ink); }
-  #events small { display: block; color: var(--soft); }
+  .feed p { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .5rem; color: var(--ink); }
+  .feed small { display: block; color: var(--soft); }
+  .tabs { display: flex; gap: .4rem; margin: .5rem 0; }
+  .tabs button { font-size: .95rem; padding: .3rem .8rem; }
+  .tabs button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .check { display: flex; align-items: center; gap: .6rem; font-weight: 400; }
+  .check input { width: 1.3rem; height: 1.3rem; margin: 0; }
+  .person { border-top: 1px solid var(--line); padding: .6rem 0; }
   .profile { display: flex; justify-content: space-between; align-items: start; gap: .75rem; font-size: .95rem; }
   .profile p { margin: 0; color: var(--soft); }
   .profile strong { color: var(--ink); display: block; font-size: 1.1rem; }
@@ -109,7 +115,7 @@
       <div class="card">
         <h2>Notifications</h2>
         <p>Shown here only. Nothing is sent by SMS yet.</p>
-        <div id="events"></div>
+        <div id="events" class="feed"></div>
       </div>
       <div id="parents"></div>
       <form id="parentForm" class="card">
@@ -134,8 +140,13 @@
       </form>
       <form id="contactForm" class="card">
         <h2>Who gets notified</h2>
-        <label>Family phone numbers (one per line) <textarea id="contacts" rows="2"></textarea></label>
-        <button class="primary">Save numbers</button>
+        <div id="people"></div>
+        <label>Name <input id="wname" placeholder="Me, my husband…" required></label>
+        <label>Phone number <input id="wnumber" type="tel" inputmode="tel" required></label>
+        <p>Notify them about:</p>
+        <div id="wparents"></div>
+        <button class="primary" id="wsave">Add person</button>
+        <button class="link" type="button" id="wclear">Clear</button>
       </form>
     </section>
   </main>
@@ -158,7 +169,7 @@ const WORDS = {
              done: "हो गया। रद्द करने या दूसरी बुकिंग के लिए दबाएँ।", hint: "शुरू करने के लिए पीला बटन दबाएँ।" },
 };
 let words = WORDS["en-IN"], state = "idle", recorder, player, timer, creating = false, call = 0;
-let family = null, editing = null, refresh;
+let family = null, editing = null, watching = null, historyOf = null, refresh;
 
 // idle: no call yet. ready: waiting for the person. rec: recording. busy: waiting for the reply.
 function setState(next, status = "") {
@@ -191,18 +202,20 @@ function el(tag, text, parent) {
 // A null overview means signed out.
 function show(overview) {
   clearInterval(refresh);
-  family = overview;
+  family = overview; historyOf = null;
   endCall();
   $("auth").hidden = !!overview; $("app").hidden = !overview;
   $("status").textContent = "";
   if (!overview) return;
   fill(overview);
   resetForm();
-  $("contacts").value = overview.contacts.join("\n");
+  resetPerson();
   tab(overview.parents.length ? "call" : "family");
   // New notifications appear without reloading. The forms are left alone.
   refresh = setInterval(async () => {
-    if (!$("familyView").hidden) drawEvents((await post("/family", "{}").catch(() => family)).events);
+    if ($("familyView").hidden) return;
+    drawEvents($("events"), (await post("/family", "{}").catch(() => family)).events);
+    drawHistory();
   }, 5000);
 }
 
@@ -215,22 +228,81 @@ function tab(name) {
   $("status").textContent = "";
 }
 
-function drawEvents(events) {
-  $("events").textContent = "";
-  if (!events.length) el("p", "Nothing yet.", $("events"));
+function drawEvents(box, events) {
+  box.textContent = "";
+  if (!events.length) el("p", "Nothing yet.", box);
   events.forEach(e => {
-    const row = el("p", e.body, $("events"));
-    el("small", e.when + (e.sent_to ? ` · would go to ${e.sent_to}` : " · no family numbers saved"), row);
+    const row = el("p", e.body, box);
+    el("small", e.when + (e.sent_to ? ` · would go to ${e.sent_to}` : " · nobody chosen to notify"), row);
+  });
+}
+
+// One parent's calls, rides and requests for help.
+async function drawHistory() {
+  const box = $("history"), pid = historyOf;
+  if (!box || pid === null) return;
+  const data = await post("/history", JSON.stringify({ pid })).catch(() => null);
+  if (data && box.isConnected && pid === historyOf) drawEvents(box, data.events);
+}
+
+function parentChecks(chosen) {
+  $("wparents").textContent = "";
+  family.parents.forEach(p => {
+    const label = el("label", "", $("wparents")); label.className = "check";
+    const box = el("input", "", label); box.type = "checkbox"; box.value = p.pid;
+    box.checked = !chosen || chosen.includes(p.pid);
+    label.append(p.name);
+  });
+  if (!family.parents.length) el("p", "Add a parent first. They will hear about everyone you add.", $("wparents"));
+}
+
+function resetPerson() {
+  watching = null;
+  $("contactForm").reset();
+  $("wsave").textContent = "Add person";
+  parentChecks(null);
+}
+
+function drawPeople() {
+  $("people").textContent = "";
+  family.watchers.forEach(w => {
+    const names = w.pids ? family.parents.filter(p => w.pids.includes(p.pid)).map(p => p.name) : ["everyone"];
+    const box = el("div", "", $("people")); box.className = "person";
+    el("h3", w.name || "Family", box);
+    el("p", `📞 ${w.number} · about ${names.join(", ") || "nobody"}`, box);
+    const row = el("div", "", box); row.className = "row";
+    const change = el("button", "Edit", row); change.type = "button";
+    change.onclick = () => {
+      watching = w.number;
+      $("wname").value = w.name; $("wnumber").value = w.number; $("wsave").textContent = "Save changes";
+      parentChecks(w.pids);
+    };
+    const remove = el("button", "Remove", row); remove.type = "button";
+    remove.onclick = async () => {
+      if (!confirm(`Stop notifying ${w.name || w.number}?`)) return;
+      await save("/watcher/delete", { number: w.number });
+      resetPerson();
+    };
   });
 }
 
 function fill(overview) {
   family = overview;
-  drawEvents(overview.events);
+  drawEvents($("events"), overview.events);
   $("parents").textContent = ""; $("known").textContent = "";
   overview.parents.forEach(p => {
     const card = el("div", "", $("parents")); card.className = "card";
     el("h3", p.relation ? `${p.name} (${p.relation})` : p.name, card);
+    const tabs = el("div", "", card); tabs.className = "tabs";
+    ["Details", "History"].forEach(name => {
+      const button = el("button", name, tabs);
+      button.setAttribute("aria-pressed", (name === "History") === (historyOf === p.pid));
+      button.onclick = () => { historyOf = name === "History" ? p.pid : null; fill(family); };
+    });
+    if (historyOf === p.pid) {
+      const box = el("div", "Loading…", card); box.id = "history"; box.className = "feed";
+      return;
+    }
     el("p", `📞 ${p.phones.join(", ")} · ${p.language}`, card);
     el("p", `🏠 ${p.address}`, card);
     if (p.notes) el("p", `📝 ${p.notes}`, card);
@@ -239,13 +311,15 @@ function fill(overview) {
     el("button", "Remove", row).onclick = async () => {
       if (!confirm(`Remove ${p.name}? Their places and ride history are deleted.`)) return;
       await save("/parent/delete", { pid: p.pid });
-      resetForm();
+      resetForm(); resetPerson();
     };
-    p.phones.forEach(number => {
-      const chip = el("button", `${p.name} · ${number}`, $("known")); chip.type = "button";
-      chip.onclick = () => { $("number").value = number; };
-    });
   });
+  overview.parents.forEach(p => p.phones.forEach(number => {
+    const chip = el("button", `${p.name} · ${number}`, $("known")); chip.type = "button";
+    chip.onclick = () => { $("number").value = number; };
+  }));
+  drawPeople();
+  drawHistory();
 }
 
 function edit(p) {
@@ -330,13 +404,18 @@ $("parentForm").onsubmit = async e => {
   endCall();
   const body = { pid: editing, name: $("pname").value, relation: $("relation").value, notes: $("notes").value,
                  phones: lines("pphones"), language: $("language").value, address: $("address").value };
-  if (await save("/parent/save", body)) resetForm();
+  if (await save("/parent/save", body)) { resetForm(); resetPerson(); }
 };
 $("clear").onclick = resetForm;
 $("contactForm").onsubmit = async e => {
   e.preventDefault();
-  if (await save("/contacts/save", { numbers: lines("contacts") })) $("contacts").value = family.contacts.join("\n");
+  const boxes = [...$("wparents").querySelectorAll("input")];
+  const all = boxes.every(b => b.checked);  // "all" also covers parents added later
+  const body = { old_number: watching, name: $("wname").value, number: $("wnumber").value,
+                 pids: all ? null : boxes.filter(b => b.checked).map(b => Number(b.value)) };
+  if (await save("/watcher/save", body)) resetPerson();
 };
+$("wclear").onclick = resetPerson;
 
 // Recognise the caller, then the assistant speaks first.
 $("dialer").onsubmit = async e => {
