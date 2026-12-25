@@ -1,8 +1,10 @@
 """Checks the booking rules without calling Sarvam."""
 import datetime as dt
+import json
 import tempfile
 import unittest
 
+from agent import Agent
 from cab import Accounts, Call, Store, rank, vehicle_said
 from voice import Session
 
@@ -66,7 +68,7 @@ class Rules(unittest.TestCase):
                 return ""
 
         self.store.register("te-IN")
-        session = Session(Fake(), self.store, None)
+        session = Session(Fake(), self.store, None, harness=False)
         first = session.start()["reply"]
         again = session.turn(b"")["reply"]
         self.assertEqual(asked, ["unknown", "te-IN"])
@@ -219,6 +221,104 @@ class Rules(unittest.TestCase):
             for store in (amma, nanna, again):
                 store.db.close()
             accounts.db.close()
+
+
+class Scripted:
+    """Stands in for Sarvam: the model's moves are written out in the test."""
+
+    def __init__(self):
+        self.moves, self.meaning, self.seen = [], {}, []
+
+    def step(self, messages, tools):
+        self.seen.append(list(messages))
+        move = self.moves.pop(0)
+        if isinstance(move, str):
+            return {"role": "assistant", "content": move}
+        return {"role": "assistant", "tool_calls": [
+            {"id": str(n), "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+            for n, (name, args) in enumerate(move)]}
+
+    def understand(self, store, question, said):
+        return self.meaning
+
+
+class Harness(Rules.__bases__[0]):
+    setUp = Rules.setUp
+    count = Rules.count
+
+    def agent(self):
+        self.model = Scripted()
+        return Agent(self.model, self.store, None)
+
+    def to_read_back(self):
+        agent = self.agent()
+        agent.start()
+        self.model.moves = [[("set_trip", {"drop_id": "rao", "pickup_id": "home", "riders": 2, "vehicle": "auto"})],
+                            [("read_back", {})]]
+        return agent, agent.hear("doctor")
+
+    def test_the_model_sees_the_whole_call(self):
+        agent = self.agent()
+        agent.start()
+        self.model.moves = ["How many people?", "All right."]
+        agent.hear("first thing")
+        agent.hear("second thing")
+        said = [m["content"] for m in self.model.seen[-1]]
+        self.assertIn("first thing", said)
+        self.assertIn("How many people?", said)
+
+    def test_books_only_after_the_read_back_and_a_clean_yes(self):
+        agent, reply = self.to_read_back()
+        self.assertIn("Should I book it?", reply)
+        self.assertEqual(self.count("bookings"), 0)
+        self.model.meaning = {"answer": "yes"}
+        self.assertIn("Your ride is booked", agent.hear("yes"))
+        self.assertEqual(self.count("bookings"), 1)
+
+    def test_a_yes_that_changes_something_does_not_book(self):
+        agent, _ = self.to_read_back()
+        self.model.meaning = {"answer": "yes", "riders": 3}
+        self.model.moves = ["All right, three people."]
+        agent.hear("yes, but three")
+        self.assertEqual(self.count("bookings"), 0)
+
+    def test_a_yes_to_a_suggested_place_is_recorded_by_code(self):
+        def search(query, area):
+            return [{"id": "map-1", "name": "Test Clinic", "category": "clinic",
+                     "landmark": "in Test Road", "lat": 17.44, "lon": 78.45, "nicknames": []}]
+        self.model = Scripted()
+        agent = Agent(self.model, self.store, search)
+        agent.start()
+        self.model.moves = [[("find_place", {"query": "Test Clinic", "words": "Test Clinic", "name": "Test"})]]
+        self.assertIn("Is your destination Test Clinic", agent.hear("Test Clinic"))
+        self.model.meaning = {"answer": "yes"}
+        self.assertEqual(agent.hear("yes"), "How many people will travel?")
+        self.assertEqual(agent.d["slots"]["drop"]["id"], "map-1")
+
+    def test_the_model_cannot_claim_a_booking_or_invent_a_fare(self):
+        agent = self.agent()
+        agent.start()
+        self.model.moves = ["Your ride is booked.", "The fare is Rs 9999."]
+        self.assertEqual(agent.hear("book it"), "Where do you want to go?")
+        self.assertEqual(agent.hear("how much"), "Where do you want to go?")
+
+    def test_endless_tool_calls_are_stopped(self):
+        agent = self.agent()
+        agent.start()
+        self.model.moves = [[("set_trip", {"drop_id": "nowhere"})]] * 20
+        self.assertEqual(agent.hear("go"), "Where do you want to go?")
+        self.assertEqual(len(self.model.seen), 6)
+
+    def test_cancelling_a_booked_ride_is_confirmed(self):
+        agent, _ = self.to_read_back()
+        self.model.meaning = {"answer": "yes"}
+        agent.hear("yes")
+        self.model.meaning = {"cancel": True}
+        self.assertIn("Do you want to cancel", agent.hear("cancel"))
+        self.assertEqual(self.count("bookings"), 1)
+        self.model.meaning = {"answer": "yes"}
+        self.assertEqual(agent.hear("yes"), "Your ride is cancelled.")
+        self.assertEqual(self.count("bookings"), 0)
 
 
 if __name__ == "__main__":

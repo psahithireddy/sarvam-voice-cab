@@ -654,6 +654,12 @@ class Sarvam:
             messages=[{"role": "system", "content": system}, {"role": "user", "content": user}])
         return (response.choices[0].message.content or "").strip()
 
+    def step(self, messages, tools):
+        """One model turn of the harness: either words or tool calls."""
+        response = self.client.chat.completions(
+            model="sarvam-105b-conversations", temperature=0, max_tokens=700, messages=messages, tools=tools)
+        return response.choices[0].message.dict(exclude_none=True)
+
     def understand(self, store, question, said):
         places = "\n".join(json.dumps({"id": i, "name": p["name"], "category": p["category"],
                                        "landmark": p["landmark"], "nicknames": store.nicknames(i)},
@@ -711,8 +717,10 @@ def main():
         store.run("DELETE FROM nicknames WHERE words=? AND source='learned'", words)
         return family(store)
 
+    from agent import Agent  # agent.py builds on this file
     language = store.language()
-    sarvam, call = Sarvam(), Call(store, search_map)
+    sarvam = Sarvam()
+    call = Agent(sarvam, store)
     question = call.start()
     print("Assistant:", sarvam.say(question, language))
     print("(Type as the parent. 'cut' drops the call.)")
@@ -726,8 +734,7 @@ def main():
         if not said:
             continue
         try:
-            meaning = sarvam.understand(store, question, said)
-            question = call.hear(meaning)
+            question = call.hear(said)
             print("Assistant:", sarvam.say(question, language))
         except Exception as error:  # keep the call alive; the draft is already saved
             print("Assistant: Sorry, please say that again. ({})".format(type(error).__name__))

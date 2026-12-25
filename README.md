@@ -10,6 +10,14 @@ The app works out the place, reads the trip back, and books only after a clear y
 
 ## Features
 
+**Conversation**
+
+- Every turn, Sarvam 105B sees the whole call and uses tools to search places and record the trip,
+  so you can correct yourself or ask "how much is the auto?" in the middle.
+- Plain answers (yes, how many people, which vehicle) are also recorded by code, and places from
+  the map are offered one at a time.
+- `CAB_FLOW=steps python3 voice.py` runs the older fixed-step flow.
+
 **Talking to it**
 
 - Tap-to-talk web page with spoken replies, plus a typed mode in the terminal.
@@ -53,14 +61,14 @@ The app works out the place, reads the trip back, and books only after a clear y
 | Translating replies | Mayura v1 |
 | Text to speech | Bulbul v3 |
 
-The language model only reads what was said. The booking steps, confirmations and
-memory are controlled by code, so the model cannot book a ride by itself.
+The language model has no tool that books. Only the code books, after its own read-back gets a
+clear yes. Code also checks cancels, fares and places, and stops a turn after 6 model calls.
 
 ## How it works
 
-    speech -> Saaras -> Sarvam 105B -> booking rules (code) -> Mayura -> Bulbul -> speech
-                                            |
-                              memory (SQLite) and map search
+    speech -> Saaras -> code checks -> Sarvam 105B + tools -> Mayura -> Bulbul -> speech
+                             |                  |
+                          booking      memory (SQLite) and map search
 
 ## Run
 

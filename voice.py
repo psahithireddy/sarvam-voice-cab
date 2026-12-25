@@ -3,11 +3,13 @@
     python3 voice.py      then open http://localhost:8000
 """
 import json
+import os
 import secrets
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from agent import Agent
 from cab import Accounts, Call, Sarvam, search_map
 
 HERE = Path(__file__).parent
@@ -34,8 +36,9 @@ def understood(meaning):
 
 
 class Session:
-    def __init__(self, sarvam, store, search=search_map):
+    def __init__(self, sarvam, store, search=search_map, harness=True):
         self.sarvam, self.store, self.search, self.call = sarvam, store, search, None
+        self.harness = harness  # False uses the fixed step flow
 
     def reply(self, heard, english):
         language = self.store.language()
@@ -44,7 +47,8 @@ class Session:
                 "done": self.call.done}
 
     def start(self):
-        self.call = Call(self.store, self.search)
+        self.call = (Agent(self.sarvam, self.store, self.search) if self.harness
+                     else Call(self.store, self.search))
         self.question = self.call.start()
         return self.reply("", self.question)
 
@@ -56,6 +60,9 @@ class Session:
         if detected != language:
             # South Indian languages share many words, so trust the registered one.
             heard, _ = self.sarvam.listen(wav, language)
+        if self.harness and heard:
+            self.question = self.call.hear(heard)
+            return self.reply(heard, self.question)
         meaning = self.sarvam.understand(self.store, self.question, heard) if heard else {}
         if not understood(meaning):
             # Leave the booking where it is and ask the same question again.
@@ -127,7 +134,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(401, {"error": "Wrong ID or password."})
         token = secrets.token_urlsafe(32)
         self.server.sessions.pop(self.token(), None)
-        self.server.sessions[token] = Session(self.server.sarvam, store)
+        harness = os.environ.get("CAB_FLOW") != "steps"
+        self.server.sessions[token] = Session(self.server.sarvam, store, harness=harness)
         self.reply(200, {"id": user.strip().lower(), "language": store.language(),
                          "home": store.places["home"]["address"]}, cookie=token)
 

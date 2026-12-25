@@ -1,0 +1,335 @@
+"""Harness flow: every turn the model sees the whole call and uses tools.
+
+The model talks and decides what to look up. Code still owns everything that matters:
+places come from memory or the map, fares from code, a ride is booked only after the
+code's own read-back gets a clean yes, and a cancel is confirmed aloud.
+"""
+import datetime as dt
+import json
+import re
+import uuid
+
+from cab import (CANCEL_WORDS, DRAFT_MINUTES, MAX_MISSES, VEHICLES, Call, fare, label, norm,
+                 resolve, search_map)
+
+MAX_STEPS = 6  # model calls in one turn, so it can never loop
+KEEP = 40  # messages of the call that are sent back each turn
+
+PROMPT = """You are on a phone call helping an elderly person book a cab. You see the whole call.
+Always reply in short, simple English (it is translated for them): one or two sentences, one question at a time.
+You remember nothing except what tools record. So BEFORE you reply, every time:
+  they give a number of people -> set_trip(riders=...)
+  they pick a vehicle -> set_trip(vehicle=...)
+  they correct or change a saved place -> set_trip(drop_id=... or pickup_id=...)
+  they agree to be picked up from home -> set_trip(pickup_id="home")
+"yes" after you asked about a place or about home means: record it now, then ask for the next thing in still_needed.
+Use the tools. Never invent a place, fare, distance or time: use only tool results and the facts below.
+- Look up every new destination or pickup with find_place, then record what they agreed with set_trip.
+- The system asks them to confirm places that are not certain. Do not list several places yourself.
+- Never swap a place they named for a similar one. If it is not found, say so.
+- Collect: destination, number of people, pickup (ask "Should we pick you up from your home?"), vehicle.
+- When all four are set, call read_back. Never say a ride is booked: only the system can book.
+- They may correct earlier answers, ask side questions or change their mind. Answer, then continue.
+- If you are unsure what they meant, ask. Do not guess.
+- "monna" (Telugu) means 1 to 5 days ago.
+"""
+
+
+def tool(tool_name, description, required=(), **properties):
+    return {"type": "function", "function": {"name": tool_name, "description": description, "parameters": {
+        "type": "object", "properties": properties, "required": list(required)}}}
+
+
+TEXT, NUMBER = {"type": "string"}, {"type": "integer"}
+TOOLS = [
+    tool("find_place", "Search saved places and the map.", ["slot", "query", "words"],
+         slot={"type": "string", "enum": ["drop", "pickup"]},
+         query={"type": "string", "description": "English map search, such as 'eye hospital' or 'Charminar'"},
+         words={"type": "string", "description": "the person's own words for the place, copied exactly"},
+         name={"type": "string", "description": "proper name in English letters, only if they said one"},
+         generic={"type": "boolean", "description": "true if the words only name a type of place"},
+         days_ago_min=NUMBER, days_ago_max=NUMBER),
+    tool("set_trip", "Record what the person has agreed to. Send only what changed.",
+         drop_id=TEXT, pickup_id={"type": "string", "description": "a place id, or 'home'"},
+         riders=NUMBER, vehicle={"type": "string", "enum": list(VEHICLES)}),
+    tool("read_back", "Read the whole trip to them and ask whether to book."),
+    tool("cancel_ride", "They want to cancel the trip or a booked ride."),
+    tool("tell_family", "Leave a message for their family when you cannot help.", ["message"], message=TEXT),
+]
+
+
+class Agent:
+    def __init__(self, sarvam, store, search=search_map):
+        self.sarvam, self.store, self.search = sarvam, store, search
+        self.done = False
+        self.d = self.fresh([])
+
+    def fresh(self, history):
+        return {"id": uuid.uuid4().hex, "slots": {}, "riders": None, "vehicle": None, "pending": None,
+                "quoted": None, "guess": None, "misses": 0, "found": {}, "history": history}
+
+    def helper(self):
+        """The step flow's booking, cancel and search code, working on this call's trip."""
+        call = Call(self.store, self.search)
+        call.d = self.d
+        return call
+
+    def start(self):
+        limit = str(dt.datetime.now() - dt.timedelta(minutes=DRAFT_MINUTES))
+        saved = self.store.run("SELECT body FROM drafts WHERE updated>? ORDER BY updated DESC", limit)
+        cut = next((d for d in (json.loads(b) for (b,) in saved) if "history" in d), None)
+        ride = self.helper().last_ride()
+        if cut:
+            self.d = cut
+            self.d["pending"] = None  # read it back again before booking
+            self.store.places.update(cut["found"])
+            opening = "Your last call was cut. Shall we continue your trip?"
+        elif ride:
+            opening = "You already have a ride. {} Do you need another one?".format(ride[1])
+        else:
+            opening = "Where do you want to go?"
+        self.d["history"].append({"role": "assistant", "content": opening})
+        return opening
+
+    def hear(self, said):
+        self.done, self.used = False, []  # used: this turn's tool calls and results
+        reply = self.decide(said)
+        history = self.d["history"] + [{"role": "user", "content": said}] + self.used
+        history.append({"role": "assistant", "content": reply})
+        history = history[-KEEP:]
+        while history and history[0]["role"] == "tool":  # a result must follow its call
+            history.pop(0)
+        self.d["history"] = history
+        if self.d["slots"]:
+            self.store.run("INSERT OR REPLACE INTO drafts VALUES(?,?,?)",
+                           self.d["id"], json.dumps(self.d), str(dt.datetime.now()))
+        else:
+            self.store.run("DELETE FROM drafts WHERE id=?", self.d["id"])
+        return reply
+
+    # --- confirmations are decided by code, not by the model ---
+
+    def decide(self, said):
+        d, pending = self.d, self.d["pending"]
+        last = d["history"][-1]["content"] if d["history"] else ""
+        meaning = self.sarvam.understand(self.store, last, said)
+        answer = meaning.get("answer")
+        home = lambda m: bool(m) and norm(m.get("query")) in ("home", "my home")
+        new_place = any(meaning.get(k) and not home(meaning[k]) for k in ("drop", "pickup"))
+        cancel = meaning.get("cancel") or any(word in norm(said) for word in CANCEL_WORDS)
+        if pending or cancel:
+            changed = bool(meaning.get("drop") or meaning.get("pickup")
+                           or (meaning.get("riders") and int(meaning["riders"]) != d["riders"])
+                           or (meaning.get("vehicle") and meaning["vehicle"] != d["vehicle"]))
+            d["pending"] = None
+            if pending == "cancel" and answer in ("yes", "no"):
+                return self.helper().cancel_ride(answer)
+            d.pop("cancelling", None)
+            if cancel:
+                return self.cancel()
+            if pending == "book" and answer == "yes" and not changed and d["quoted"] == self.trip():
+                return self.book()
+
+        # A yes or no to a place the code just asked about.
+        if d["guess"] and not new_place and answer in ("yes", "no"):
+            guess = d["guess"]
+            if answer == "yes":
+                self.helper().fill(guess["slot"], guess["queue"][0], guess["mention"])
+                # Ask the next thing from code, or the model may search for the same place again.
+                return self.next_step()
+            else:
+                guess["queue"].pop(0)
+                d["misses"] += 1
+                if d["misses"] >= MAX_MISSES or not guess["queue"]:
+                    return self.helper().give_up()
+                return self.helper().ask_guess()
+        # Plain facts are recorded by code, so nothing depends on the model remembering to.
+        elif not said.rstrip().endswith("?"):
+            facts = {}
+            if meaning.get("riders"):
+                facts["riders"] = meaning["riders"]
+            if meaning.get("vehicle") in VEHICLES:
+                facts["vehicle"] = meaning["vehicle"]
+            asked_home = re.search(r"pick.*home", last, re.I)
+            if home(meaning.get("pickup")) or (asked_home and answer == "yes" and not new_place):
+                facts["pickup_id"] = "home"
+            if facts and "error" not in self.set_trip(**facts) and not new_place \
+                    and not self.state()["still_needed"]:
+                return self.read_back()
+        return self.think(said)
+
+    def trip(self):
+        slots = self.d["slots"]
+        return [slots.get("pickup", {}).get("id"), slots.get("drop", {}).get("id"),
+                self.d["riders"], self.d["vehicle"]]
+
+    def book(self):
+        reply = self.helper().book()
+        self.store.run("DELETE FROM drafts WHERE id=?", self.d["id"])
+        self.d = self.fresh(self.d["history"])  # the call goes on; the next trip is a new one
+        self.done = True
+        return reply
+
+    def cancel(self):
+        if self.d["slots"]:
+            self.store.run("DELETE FROM drafts WHERE id=?", self.d["id"])
+            self.d = self.fresh(self.d["history"])
+            return "Cancelled. Nothing was booked."
+        reply = self.helper().cancel_request()
+        if self.d.get("cancelling"):
+            self.d["pending"] = "cancel"
+        return reply
+
+    # --- the model's turn ---
+
+    def facts(self):
+        d, places = self.d, self.store.places
+        ids = list(dict.fromkeys(self.store.known() + list(d["found"])))
+        rows = [{"id": i, "name": places[i]["name"], "area": places[i]["landmark"],
+                 "km_from_home": round(self.store.distance("home", i)), "past_visits": self.store.visits(i),
+                 "nicknames": self.store.nicknames(i)} for i in ids]
+        ride = self.helper().last_ride()
+        return "Today: {}\nHome address: {}\nPlaces: {}\nTrip so far: {}\nBooked ride: {}".format(
+            dt.date.today(), places["home"]["landmark"], json.dumps(rows, ensure_ascii=False),
+            json.dumps(self.state(), ensure_ascii=False), ride[1] if ride else "none")
+
+    def state(self):
+        d, slots = self.d, self.d["slots"]
+        name = lambda slot: label(self.store, slots[slot]["id"]) if slot in slots else None
+        state = {"destination": name("drop"), "pickup": name("pickup"), "people": d["riders"],
+                 "vehicle": d["vehicle"]}
+        if "drop" in slots:
+            start = slots.get("pickup", {}).get("id", "home")
+            state["fares_rupees"] = {v: fare(self.store, v, start, slots["drop"]["id"])
+                                     for v, spec in VEHICLES.items() if spec[0] >= (d["riders"] or 1)}
+        state["still_needed"] = [k for k in ("destination", "people", "pickup", "vehicle") if not state[k]]
+        return state
+
+    def next_step(self):
+        """A safe question from code, used when the model's reply cannot be trusted."""
+        need = self.state()["still_needed"]
+        if not need:
+            return self.read_back()
+        if need[0] == "vehicle":
+            fares = self.state()["fares_rupees"]
+            return "Which vehicle do you want? {}.".format(
+                ", ".join("{} Rs {}".format(v, f) for v, f in fares.items()))
+        return {"destination": "Where do you want to go?",
+                "people": "How many people will travel?",
+                "pickup": "Should we pick you up from your home {}?".format(
+                    self.store.places["home"]["landmark"])}[need[0]]
+
+    def think(self, said):
+        system = {"role": "system", "content": PROMPT + self.facts()}
+        messages = [system] + self.d["history"] + [{"role": "user", "content": said}]
+        seen = " ".join(m.get("content") or "" for m in messages)
+        for _ in range(MAX_STEPS):
+            message = self.sarvam.step(messages, TOOLS)
+            calls = message.get("tool_calls")
+            if not calls:
+                return self.checked((message.get("content") or "").strip(), seen)
+            messages.append(message)
+            self.used.append(message)
+            final = None
+            for call in calls:
+                result = self.run_tool(call["function"]["name"], call["function"]["arguments"], said)
+                if isinstance(result, str):  # words the code wants said exactly
+                    final, result = result, {"said_to_person": result}
+                content = json.dumps(result, ensure_ascii=False)
+                seen += " " + content
+                answered = {"role": "tool", "tool_call_id": call["id"], "content": content}
+                messages.append(answered)
+                self.used.append(answered)
+            if final:
+                return final
+        return self.next_step()
+
+    def checked(self, reply, seen):
+        """Reject a claim of booking, or a number that no tool or fact gave."""
+        claims = re.search(r"\b(is|been|have|i've|ride) +(now +)?(booked|confirmed)\b|driver .* arriv",
+                           reply, re.I)
+        known = set(re.findall(r"\d+", seen.replace(",", "")))
+        invented = [n for n in re.findall(r"\d+", reply.replace(",", "")) if len(n) > 1 and n not in known]
+        booked = self.helper().last_ride()
+        if not reply or invented or (claims and not booked):
+            return self.next_step()
+        return reply
+
+    def run_tool(self, name, arguments, said):
+        try:
+            args = json.loads(arguments or "{}")
+            if name == "find_place":
+                return self.find_place(said, **args)
+            if name == "set_trip":
+                return self.set_trip(**args)
+            if name == "read_back":
+                return self.read_back() if not self.state()["still_needed"] else self.state()
+            if name == "cancel_ride":
+                return self.cancel()
+            if name == "tell_family":
+                self.store.message(str(args["message"]))
+                return {"sent": True}
+            return {"error": "no such tool"}
+        except (TypeError, ValueError, KeyError):
+            return {"error": "bad arguments"}
+
+    def find_place(self, said, query, words="", slot="drop", name=None, generic=False,
+                   days_ago_min=None, days_ago_max=None):
+        days = [days_ago_min or 0, days_ago_max] if days_ago_max else None
+        mention = {"words": words or query, "name": name, "generic": generic, "days_ago": days, "places": []}
+        slot = slot if slot in ("drop", "pickup") else "drop"
+        if norm(query) in ("home", "my home"):
+            return self.set_trip(**{slot + "_id": "home"})
+        said_so = bool(norm(words)) and norm(words) in norm(said)
+        mention["words"] = words if said_so else None  # only their own words become a nickname
+        kind, result = resolve(self.store, dict(mention, words=words or query))
+        if kind in ("sure", "likely"):
+            self.helper().fill(slot, result, mention)
+            return {"certainty": "sure", "recorded": self.state()}
+        ids = result or [] if kind == "ask" else []
+        if not ids:
+            ids = self.helper().look_up(dict(mention, query=query, words=words or query))
+        if not ids:
+            self.d["misses"] += 1
+            if self.d["misses"] >= MAX_MISSES:
+                self.store.message("Your parent needs help choosing a place for a ride.")
+                return {"certainty": "not_found", "note": "Their family has been asked to help. Tell them."}
+            return {"certainty": "not_found"}
+        # Not certain: the code asks about one place at a time, best first.
+        self.d["guess"], self.d["misses"] = {"slot": slot, "queue": ids[:3], "mention": mention}, 0
+        self.d["slots"].pop(slot, None)
+        return self.helper().ask_guess()
+
+    def set_trip(self, drop_id=None, pickup_id=None, riders=None, vehicle=None):
+        d = self.d
+        for slot, place in (("drop", drop_id), ("pickup", pickup_id)):
+            if not place:
+                continue
+            if place not in self.store.places:
+                return {"error": "unknown place id; call find_place first"}
+            d["slots"][slot] = {"id": place, "words": None, "learn": False}
+            d["guess"] = None
+        if riders is not None:
+            if not 1 <= int(riders) <= 6:
+                return {"error": "one vehicle takes 1 to 6 people"}
+            d["riders"] = int(riders)
+        if vehicle:
+            if vehicle not in VEHICLES:
+                return {"error": "no such vehicle"}
+            d["vehicle"] = vehicle
+        if d["vehicle"] and d["riders"] and VEHICLES[d["vehicle"]][0] < d["riders"]:
+            d["vehicle"] = None
+        pickup, drop = self.trip()[:2]
+        if pickup and pickup == drop:
+            del d["slots"]["drop"]
+            return {"error": "pickup and destination are the same"}
+        return self.state()
+
+    def read_back(self):
+        d = self.d
+        pickup, drop, riders, vehicle = self.trip()
+        d["pending"], d["quoted"] = "book", self.trip()
+        return ("Your pickup is {}. Your destination is {}. Passengers: {}. Vehicle: {}. "
+                "Fare: Rs {}. Should I book it?").format(
+            label(self.store, pickup), label(self.store, drop), riders, vehicle,
+            fare(self.store, vehicle, pickup, drop))
