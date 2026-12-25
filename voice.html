@@ -1,55 +1,155 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cab by voice (mock rides)</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 0 auto; padding: 1rem; font-size: 1.2rem; }
-  button { width: 100%; font-size: 1.5rem; padding: 1.2rem; margin: .4rem 0; border-radius: 1rem; }
-  #log p { padding: .6rem .8rem; border-radius: .8rem; background: #eee; color: #111; }
-  #log p.me { background: #dbeafe; text-align: right; }
-  input, select { width: 100%; box-sizing: border-box; font-size: 1.2rem; padding: .7rem; margin: .3rem 0; }
-  [hidden] { display: none; }
+  :root { color-scheme: light dark; --bg: #faf7f0; --card: #fff; --ink: #1c1a17; --soft: #625c52; --line: #e5ded0;
+          --accent: #ffc629; --accent-ink: #1c1a17; --me: #1c1a17; --me-ink: #fff; --stop: #c62828; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141310; --card: #201e1a; --ink: #f5f1e8; --soft: #b4ad9f; --line: #37332b; --me: #f5f1e8; --me-ink: #141310; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 1.2rem/1.5 system-ui, sans-serif; }
+  .page { max-width: 34rem; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; padding: 0 1rem; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 0; }
+  h1 { margin: 0; font-size: 1.4rem; }
+  .badge { font-size: .8rem; font-weight: 600; border: 2px solid var(--accent); border-radius: 99px; padding: .1rem .7rem; white-space: nowrap; }
+  input, select, button { font: inherit; color: inherit; }
+  button { cursor: pointer; border-radius: .9rem; border: 2px solid var(--line); background: var(--card); padding: .7rem 1rem; }
+  button:disabled { cursor: default; opacity: .65; }
+  :focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 1.2rem; padding: 1.2rem; }
+  .card h2 { margin: 0 0 .5rem; font-size: 1.3rem; }
+  label { display: block; margin-top: .8rem; font-size: 1rem; font-weight: 600; }
+  input, select { width: 100%; margin-top: .25rem; padding: .7rem; border-radius: .7rem; border: 2px solid var(--line); background: var(--bg); }
+  .primary { width: 100%; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; margin-top: 1rem; padding: .9rem; }
+  .link { width: 100%; border: 0; background: none; text-decoration: underline; margin-top: .3rem; }
+  #app { flex: 1; display: flex; flex-direction: column; }
+  .profile { display: flex; justify-content: space-between; align-items: start; gap: .75rem; font-size: .95rem; }
+  .profile p { margin: 0; color: var(--soft); }
+  .profile strong { color: var(--ink); display: block; font-size: 1.1rem; }
+  #home { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .profile button { font-size: .95rem; padding: .4rem .8rem; white-space: nowrap; }
+  #log { flex: 1; display: flex; flex-direction: column; gap: .7rem; padding: 1rem 0; }
+  #log p { margin: 0; max-width: 88%; padding: .75rem 1rem; border-radius: 1.2rem; background: var(--card); border: 1px solid var(--line); align-self: flex-start; border-bottom-left-radius: .3rem; font-size: 1.35rem; }
+  #log p.me { align-self: flex-end; background: var(--me); color: var(--me-ink); border-color: var(--me); border-radius: 1.2rem 1.2rem .3rem 1.2rem; }
+  #empty { margin: auto; text-align: center; color: var(--soft); }
+  .dock { position: sticky; bottom: 0; background: var(--bg); text-align: center; padding: .5rem 0 calc(1rem + env(safe-area-inset-bottom)); }
+  #talk { width: 9rem; height: 9rem; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 700; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; line-height: 1.2; padding: .5rem; }
+  #talk svg { width: 2.6rem; height: 2.6rem; fill: currentColor; }
+  #talk.rec { background: var(--stop); color: #fff; animation: pulse 1.4s infinite; }
+  @keyframes pulse { from { box-shadow: 0 0 0 0 #c6282899; } to { box-shadow: 0 0 0 1.4rem #c6282800; } }
+  @media (prefers-reduced-motion: reduce) { #talk.rec { animation: none; outline: 6px solid #c6282855; } }
+  .row { display: flex; gap: .6rem; margin-top: .7rem; }
+  .row button { flex: 1; font-size: 1.05rem; }
+  #status { margin: .4rem 0; min-height: 1.8rem; text-align: center; color: var(--soft); }
+  footer { font-size: .8rem; color: var(--soft); text-align: center; padding: .5rem 0 1rem; }
 </style>
-<h1>Cab by voice</h1>
-<p>Rides, drivers and fares are mock. Place search: &copy; OpenStreetMap contributors, and Google Maps.</p>
-<form id="auth">
-  <input id="user" placeholder="Profile ID" autocomplete="username" required>
-  <input id="password" type="password" placeholder="Password (demo only, do not reuse one)" autocomplete="current-password" required>
-  <div id="extra" hidden>
-    <select id="language">
-      <option value="te-IN">తెలుగు (Telugu)</option><option value="hi-IN">हिन्दी (Hindi)</option>
-      <option value="en-IN">English</option><option value="ta-IN">தமிழ் (Tamil)</option>
-      <option value="kn-IN">ಕನ್ನಡ (Kannada)</option><option value="ml-IN">മലയാളം (Malayalam)</option>
-      <option value="mr-IN">मराठी (Marathi)</option><option value="bn-IN">বাংলা (Bengali)</option>
-      <option value="gu-IN">ગુજરાતી (Gujarati)</option><option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
-      <option value="od-IN">ଓଡ଼ିଆ (Odia)</option>
-    </select>
-    <input id="address" placeholder="Home address: area, city">
-  </div>
-  <button id="submit">Sign in</button>
-  <button type="button" id="switch">New profile</button>
-</form>
-<div id="app" hidden>
-  <p id="who"></p>
-  <button id="call">Start call</button>
-  <button id="talk" disabled>Tap to talk</button>
-  <button id="out">Sign out</button>
+<div class="page">
+  <header>
+    <h1>🚕 Cab by voice</h1>
+    <span class="badge">Demo · mock rides</span>
+  </header>
+
+  <form id="auth" class="card">
+    <h2 id="title">Sign in</h2>
+    <label>Profile ID <input id="user" autocomplete="username" required></label>
+    <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
+    <div id="extra" hidden>
+      <label>Language
+        <select id="language">
+          <option value="te-IN">తెలుగు (Telugu)</option><option value="hi-IN">हिन्दी (Hindi)</option>
+          <option value="en-IN">English</option><option value="ta-IN">தமிழ் (Tamil)</option>
+          <option value="kn-IN">ಕನ್ನಡ (Kannada)</option><option value="ml-IN">മലയാളം (Malayalam)</option>
+          <option value="mr-IN">मराठी (Marathi)</option><option value="bn-IN">বাংলা (Bengali)</option>
+          <option value="gu-IN">ગુજરાતી (Gujarati)</option><option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
+          <option value="od-IN">ଓଡ଼ିଆ (Odia)</option>
+        </select>
+      </label>
+      <label>Home address <input id="address" placeholder="Area, city"></label>
+    </div>
+    <button class="primary" id="submit">Sign in</button>
+    <button class="link" type="button" id="switch">Create a new profile</button>
+  </form>
+
+  <main id="app" hidden>
+    <div class="card profile">
+      <p><strong id="who"></strong><span id="home"></span></p>
+      <button id="out">Sign out</button>
+    </div>
+    <div id="log" aria-live="polite"></div>
+    <div class="dock">
+      <button id="talk">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.500-3.500v-6a3.500 3.500 0 0 0-7 0v6A3.500 3.500 0 0 0 12 15Zm6-3.500a1 1 0 1 1 2 0 8 8 0 0 1-7 7.940V22a1 1 0 1 1-2 0v-2.560a8 8 0 0 1-7-7.940 1 1 0 1 1 2 0 6 6 0 0 0 12 0Z"/></svg>
+        <span id="talkText"></span>
+      </button>
+      <div class="row" id="more" hidden>
+        <button id="again"></button>
+        <button id="call"></button>
+      </div>
+    </div>
+  </main>
+
+  <p id="status" role="status"></p>
+  <footer>Place search: &copy; OpenStreetMap contributors, and Google Maps.</footer>
 </div>
-<p id="status" role="status"></p>
-<div id="log"></div>
 <script>
 const $ = id => document.getElementById(id);
-let recorder, player, timer, creating = false;
+// Button words for the person speaking. Other languages see English.
+const WORDS = {
+  "en-IN": { start: "Start", talk: "Tap to talk", stop: "Tap to stop", again: "Hear again", restart: "New call",
+             listening: "Listening…", thinking: "One moment…", mic: "Please allow the microphone.",
+             done: "Done. Tap to cancel or book another.", hint: "Tap the yellow button to begin." },
+  "te-IN": { start: "మొదలుపెట్టండి", talk: "మాట్లాడండి", stop: "ఆపండి", again: "మళ్ళీ వినండి", restart: "కొత్త కాల్",
+             listening: "వింటున్నాను…", thinking: "ఒక్క క్షణం…", mic: "మైక్రోఫోన్‌ను అనుమతించండి.",
+             done: "పూర్తయింది. రద్దు చేయాలన్నా, మరొకటి బుక్ చేయాలన్నా నొక్కండి.", hint: "మొదలుపెట్టడానికి పసుపు బటన్ నొక్కండి." },
+  "hi-IN": { start: "शुरू करें", talk: "बोलिए", stop: "रोकिए", again: "फिर सुनें", restart: "नई कॉल",
+             listening: "सुन रहे हैं…", thinking: "एक क्षण…", mic: "कृपया माइक्रोफ़ोन की अनुमति दें।",
+             done: "हो गया। रद्द करने या दूसरी बुकिंग के लिए दबाएँ।", hint: "शुरू करने के लिए पीला बटन दबाएँ।" },
+};
+let words = WORDS["en-IN"], state = "idle", recorder, player, timer, creating = false, call = 0;
+
+// idle: no call yet. ready: waiting for the person. rec: recording. busy: waiting for the reply.
+function setState(next, status = "") {
+  state = next;
+  $("talk").disabled = next === "busy";
+  $("talk").classList.toggle("rec", next === "rec");
+  $("talkText").textContent = next === "idle" ? words.start : next === "rec" ? words.stop : words.talk;
+  $("more").hidden = next !== "ready";
+  $("status").textContent = next === "rec" ? words.listening : next === "busy" ? words.thinking : status;
+}
+
+// Stop sound and recording, and ignore any reply still on its way.
+function hangUp() {
+  call++;
+  clearTimeout(timer);
+  if (player) player.pause();
+  player = null;
+  if (recorder && recorder.state === "recording") { recorder.onstop = null; recorder.stop(); }
+  if (recorder) recorder.stream.getTracks().forEach(t => t.stop());
+  $("log").textContent = "";
+}
 
 function show(profile) {
+  hangUp();
   $("auth").hidden = !!profile; $("app").hidden = !profile;
-  $("log").textContent = ""; $("status").textContent = ""; $("talk").disabled = true;
-  if (profile) $("who").textContent = `${profile.id} · ${profile.language} · Home: ${profile.home}`;
+  words = (profile && WORDS[profile.language]) || WORDS["en-IN"];
+  setState("idle");
+  if (!profile) return;
+  $("who").textContent = profile.id;
+  $("home").textContent = profile.home;
+  $("again").textContent = "🔊 " + words.again;
+  $("call").textContent = "↻ " + words.restart;
+  const hint = document.createElement("div");
+  hint.id = "empty"; hint.textContent = words.hint;
+  $("log").append(hint);
 }
 
 async function post(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "X-Cab": "1" }, body });
-  const data = await r.json();
+  const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error || "Something went wrong. Please try again."), { status: r.status });
   return data;
 }
@@ -57,8 +157,10 @@ async function post(path, body) {
 $("switch").onclick = () => {
   creating = !creating;
   $("extra").hidden = !creating; $("address").required = creating;
+  $("password").autocomplete = creating ? "new-password" : "current-password";
+  $("title").textContent = creating ? "New profile" : "Sign in";
   $("submit").textContent = creating ? "Create profile" : "Sign in";
-  $("switch").textContent = creating ? "I have a profile" : "New profile";
+  $("switch").textContent = creating ? "I already have a profile" : "Create a new profile";
   $("status").textContent = "";
 };
 
@@ -66,19 +168,20 @@ $("auth").onsubmit = async e => {
   e.preventDefault();
   const form = { id: $("user").value, password: $("password").value };
   if (creating) Object.assign(form, { language: $("language").value, address: $("address").value });
-  $("status").textContent = "Please wait...";
+  $("submit").disabled = true;
+  $("status").textContent = "Please wait…";
   try {
     const profile = await post(creating ? "/register" : "/login", JSON.stringify(form));
     $("password").value = "";
     if (creating) $("switch").click();
     show(profile);
   } catch (err) { $("status").textContent = err.message; }
+  $("submit").disabled = false;
 };
 
 $("out").onclick = async () => {
-  if (player) player.pause();
-  await post("/logout").catch(() => {});
   show(null);
+  await post("/logout").catch(() => {});
 };
 
 function add(text, who) {
@@ -86,23 +189,25 @@ function add(text, who) {
   const p = document.createElement("p");
   p.textContent = text; p.className = who;
   $("log").append(p);
-  p.scrollIntoView({ block: "nearest" });
+  window.scrollTo({ top: document.body.scrollHeight });
 }
 
 async function send(path, body) {
-  $("status").textContent = "Thinking...";
-  $("talk").disabled = true;
+  const mine = call;
+  setState("busy");
   try {
     const data = await post(path, body);
+    if (mine !== call) return;
+    if ($("empty")) $("empty").remove();
     add(data.heard, "me"); add(data.reply, "");
     player = new Audio("data:audio/wav;base64," + data.audio);
     player.play().catch(() => {});
-    $("status").textContent = data.done ? "Done. Tap to talk to cancel or book another." : "";
-    $("talk").disabled = false;
+    setState("ready", data.done ? words.done : "");
   } catch (e) {
+    if (mine !== call) return;
     if (e.status === 401) show(null);
+    else setState(path === "/start" ? "idle" : "ready");
     $("status").textContent = e.message;
-    $("talk").disabled = false;
   }
 }
 
@@ -126,26 +231,37 @@ async function toWav(blob) {
   return new Blob([view], { type: "audio/wav" });
 }
 
-$("call").onclick = () => { $("log").textContent = ""; send("/start"); };
-
-$("talk").onclick = async () => {
-  if (recorder && recorder.state === "recording") return recorder.stop();
+async function record() {
+  const mine = call;
   if (player) player.pause();
+  setState("busy");
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch (e) { $("status").textContent = "Please allow the microphone."; return; }
+  catch (e) { if (mine === call) setState("ready", words.mic); return; }
+  if (mine !== call) return stream.getTracks().forEach(t => t.stop());
   const chunks = [];
   recorder = new MediaRecorder(stream);
   recorder.ondataavailable = e => chunks.push(e.data);
   recorder.onstop = async () => {
     clearTimeout(timer);
     stream.getTracks().forEach(t => t.stop());
-    $("talk").textContent = "Tap to talk";
-    send("/turn", await toWav(new Blob(chunks)));
+    setState("busy");
+    try {
+      const wav = await toWav(new Blob(chunks));
+      if (mine === call) send("/turn", wav);
+    } catch (e) { if (mine === call) setState("ready", "I could not hear that. Please try again."); }
   };
   recorder.start();
   timer = setTimeout(() => recorder.state === "recording" && recorder.stop(), 20000);
-  $("talk").textContent = "Tap to stop";
-  $("status").textContent = "Listening...";
+  setState("rec");
+}
+
+$("talk").onclick = () => {
+  if (state === "idle") { $("log").textContent = ""; send("/start"); }
+  else if (state === "rec") recorder.stop();
+  else record();
 };
+$("again").onclick = () => { if (player) { player.currentTime = 0; player.play().catch(() => {}); } };
+$("call").onclick = () => { hangUp(); send("/start"); };
 </script>
+</html>
