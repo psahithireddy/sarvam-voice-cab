@@ -22,7 +22,8 @@ function add(text, who) {
   if (!text) return;
   const p = document.createElement("p");
   p.textContent = text; p.className = who;
-  $("log").prepend(p);
+  $("log").append(p);
+  p.scrollIntoView({ block: "nearest" });
 }
 
 async function send(path, body) {

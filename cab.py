@@ -79,12 +79,27 @@ class Store:
         self.run("INSERT INTO messages VALUES(?,?)", body, str(dt.datetime.now()))
 
 
+def has_name(store, place, name):
+    known = [PLACES[place]["name"]] + store.nicknames(place)
+    return any(" {} ".format(norm(name)) in " {} ".format(norm(k)) for k in known)
+
+
 def resolve(store, mention):
     """Return ('sure' | 'likely', place_id) or ('ask', [candidate ids])."""
     cands = [p for p in mention.get("places") or [] if p in PLACES]
     named = store.nickname_places(mention.get("words"))
     if named:
         cands = named
+    elif mention.get("name"):
+        # A place called by name must really have that name. Never swap in a similar one.
+        cands = [p for p in PLACES if has_name(store, p, mention["name"])]
+        if not cands:
+            return "unknown", None
+    elif mention.get("generic"):
+        # "hospital" means every saved hospital, even if the model listed only one.
+        word = " {} ".format(norm(mention.get("words")))
+        cands += [i for i, p in PLACES.items()
+                  if i not in cands and word in " {} ".format(p["category"])]
     days = mention.get("days_ago")
     if days:
         cands = [p for p in cands if store.visits(p, days)] or cands
@@ -203,6 +218,11 @@ class Call:
         for slot, mention in mentions.items():
             d["guess"] = None
             kind, result = resolve(self.store, mention)
+            if kind == "unknown":
+                d["slots"].pop(slot, None)
+                self.store.message("Please add this place: " + mention["words"])
+                return ("I do not have {} saved. I have asked your family to add it. "
+                        "Please tell me another place.".format(mention["words"]))
             if kind == "ask":
                 queue = result or self.everywhere()
                 d["guess"] = {"slot": slot, "queue": queue, "mention": mention}
@@ -283,9 +303,11 @@ Extract only what is in that sentence. The question they were asked is context o
 Reply with JSON only:
 {"answer": "yes"|"no"|"unknown"|null, "drop": mention|null, "pickup": mention|null,
  "riders": number|null, "vehicle": "auto"|"car"|"large car"|null}
-mention = {"words": string, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
+mention = {"words": string, "name": string|null, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
 Rules:
 - drop: wherever they want to go. Any sentence naming or describing a destination MUST have a drop.
+- name: the proper name of a particular place or person in it, always written in English letters ("KIMS", "Apollo", "Rao"). null for a type or description such as "hospital", "BP doctor" or "eye doctor".
+- If they say "not X, Y", the drop is Y.
 - words: copied exactly from the sentence, same script, without time words or "take me to".
 - generic: true if words only name a type of place, such as "doctor" or "temple".
 - days_ago: only for a past visit described by time. "monna" (Telugu) is [1,5]; "last week" is [5,14].
@@ -293,7 +315,8 @@ Rules:
 - answer: "yes" only if the sentence itself agrees. "no" if it refuses or says wait. "unknown" only if they say they do not know. Otherwise null.
 - riders counts the speaker. "iddaram" and "do log" are 2.
 Examples:
-"monna poina doctor daggariki vellali" -> {"answer":null,"drop":{"words":"doctor","generic":true,"days_ago":[1,5],"places":["rao","vision"]},"pickup":null,"riders":null,"vehicle":null}
+"monna poina doctor daggariki vellali" -> {"answer":null,"drop":{"words":"doctor","name":null,"generic":true,"days_ago":[1,5],"places":["rao","vision"]},"pickup":null,"riders":null,"vehicle":null}
+"Apollo Hospital ki vellali" -> {"answer":null,"drop":{"words":"Apollo Hospital","name":"Apollo","generic":false,"days_ago":null,"places":[]},"pickup":null,"riders":null,"vehicle":null}
 "iddaram" -> {"answer":null,"drop":null,"pickup":null,"riders":2,"vehicle":null}
 "haan" -> {"answer":"yes","drop":null,"pickup":null,"riders":null,"vehicle":null}
 Places:

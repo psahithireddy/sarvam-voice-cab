@@ -39,6 +39,18 @@ class Rules(unittest.TestCase):
         self.assertEqual(next_language("te-IN", "en-IN", "Auto."), "te-IN")
         self.assertEqual(next_language("te-IN", "hi-IN", "mujhe mandir jaana hai"), "hi-IN")
 
+    def test_a_named_place_is_never_swapped_for_a_similar_one(self):
+        call = Call(self.store)
+        call.hear(said(drop=dict(place("City Hospital", ["city"]), name="City")))
+        reply = call.hear(said(drop=dict(place("Apollo Hospital", ["city"]), name="Apollo")))
+        self.assertIn("do not have Apollo", reply)
+        self.assertNotIn("drop", call.d["slots"])
+        self.assertIn("KIMS Hospital", call.hear(said(drop=dict(place("KIMS Hospital", ["city"]), name="KIMS"))))
+
+    def test_a_type_of_place_asks_between_all_of_them(self):
+        reply = Call(self.store).hear(said(drop=place("hospital", ["city"], True)))
+        self.assertIn("Is your destination", reply)
+
     def test_only_a_clean_yes_books(self):
         call, _ = self.to_confirm(place("BP doctor", ["rao"]))
         call.hear(said())
