@@ -10,7 +10,7 @@ import unittest
 
 from agent import Agent
 from cab import Call, Store, rank, vehicle_said
-from family import Accounts, phone
+from family import Accounts, looser, phone
 from phone_api import Phone
 from phone_api import serve as serve_phone
 from voice import Session, serve
@@ -610,6 +610,19 @@ class Harness(Rules.__bases__[0]):
         for said in ("\u0b95\u0bbe\u0bb0\u0bcd.", "\u0a95\u0abe\u0ab0", "\u0995\u09be\u09b0"):
             self.assertEqual(vehicle_said(said), "car")
         self.assertIsNone(vehicle_said("\u0b15\u0b3e\u0b30\u0b4d\u0b2f\u0b4d\u0b5f"))
+
+    def test_a_long_address_is_trimmed_but_never_down_to_the_city(self):
+        self.assertEqual(looser("Flat 302, Sai Residency, Kondapur, Hyderabad 500084"),
+                         ["Flat 302, Sai Residency, Kondapur, Hyderabad", "Sai Residency, Kondapur, Hyderabad",
+                          "Kondapur, Hyderabad"])
+        self.assertEqual(looser("Hyderabad"), ["Hyderabad"])
+        self.assertEqual(looser("12 Some Lane Kondapur Hyderabad")[-1], "Kondapur Hyderabad")
+
+    def test_an_indian_number_needs_ten_digits(self):
+        self.assertEqual(phone("+91 90000 00001"), "9000000001")
+        for wrong in ("+91900000000", "+91900000000123"):
+            with self.assertRaises(ValueError):
+                phone(wrong)
 
     def test_the_model_cannot_claim_a_booking_or_invent_a_fare(self):
         agent = self.agent()

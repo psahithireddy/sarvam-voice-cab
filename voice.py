@@ -45,12 +45,26 @@ class Session:
         language = self.store.language()
         text = self.sarvam.say(english, language)
         return {"heard": heard, "reply": text, "audio": self.sarvam.speak(text, language),
-                "done": self.call.done}
+                "done": self.call.done, "ride": self.ride()}
+
+    def rides(self):
+        """Rides that are booked now (cancelled ones are gone), newest first."""
+        return self.store.run("SELECT draft_id, src, dst, riders, vehicle FROM rides "
+                              "JOIN bookings USING(draft_id) ORDER BY bookings.rowid DESC")
+
+    def ride(self):
+        """The ride booked on this call, for the green card. The words come from the store, not the model."""
+        for draft, src, dst, riders, vehicle in self.rides():
+            if draft not in self.earlier:
+                name = lambda p: self.store.places.get(p, {}).get("name", p)
+                return {"from": name(src), "to": name(dst), "riders": riders, "vehicle": vehicle}
+        return None
 
     def start(self):
         self.call = (Agent(self.sarvam, self.store, self.search) if self.harness
                      else Call(self.store, self.search))
         self.question = self.call.start()
+        self.earlier = {row[0] for row in self.rides()}
         return self.reply("", self.question)
 
     def turn(self, wav):

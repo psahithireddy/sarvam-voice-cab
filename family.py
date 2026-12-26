@@ -23,9 +23,26 @@ def phone(number):
         digits = digits[2:]
     elif len(digits) == 11 and digits.startswith("0"):
         digits = digits[1:]
+    if str(number).strip().startswith("+91") and len(digits) != 10:
+        raise ValueError("Indian phone numbers need 10 digits: {}".format(number))
     if not 10 <= len(digits) <= 15:
         raise ValueError("Phone numbers need 10 to 15 digits: {}".format(number))
     return digits
+
+
+def looser(address):
+    """The address, then with its most exact parts (flat, building, pincode) trimmed off.
+
+    OpenStreetMap often lacks those. At least two parts stay, so a bare city never counts.
+    """
+    address = " ".join(re.sub(r"\b\d{3} ?\d{3}\b", " ", address).split()).strip(" ,-")
+    parts = [p.strip() for p in address.split(",") if p.strip()]
+    if len(parts) < 2:
+        parts, joiner = address.split(), " "
+    else:
+        joiner = ", "
+    tries = [joiner.join(parts[i:]) for i in range(max(len(parts) - 1, 1))]
+    return tries[:1] + tries[1:][-4:]  # the free service is slow, so only a few tries
 
 
 def phones(numbers):
@@ -116,7 +133,11 @@ class Accounts:
                 raise ValueError("{} is already registered.".format(number))
         home = None
         if not pid or address != self.home_address(pid):
-            rows = (geocode or osm)(address, limit=1) if address else []
+            rows = []
+            for query in looser(address) if address else []:
+                rows = (geocode or osm)(query, limit=1)
+                if rows:
+                    break
             if not rows:
                 raise ValueError("Could not find that home address. Try the area and city.")
             home = as_place(rows[0])

@@ -4,99 +4,147 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cab by voice (mock rides)</title>
 <style>
-  :root { color-scheme: light dark; --bg: #faf7f0; --card: #fff; --ink: #1c1a17; --soft: #625c52; --line: #e5ded0;
-          --accent: #ffc629; --accent-ink: #1c1a17; --me: #1c1a17; --me-ink: #fff; --stop: #c62828; }
+  /* Look borrowed from shadcn/ui (MIT): neutral surfaces, thin borders, small radius, ring on focus. */
+  :root { color-scheme: light dark;
+    --bg: #fafafa; --card: #fff; --ink: #09090b; --muted: #f4f4f5; --soft: #71717a; --line: #e4e4e7; --ring: #a1a1aa;
+    --primary: #0f766e; --primary-hover: #115e59; --primary-ink: #fff; --solid: #18181b; --solid-ink: #fafafa;
+    --danger: #dc2626; --ok: #15803d; --shadow: 0 1px 2px #0000000f; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #141310; --card: #201e1a; --ink: #f5f1e8; --soft: #b4ad9f; --line: #37332b; --me: #f5f1e8; --me-ink: #141310; }
-  }
+    :root { --bg: #09090b; --card: #111113; --ink: #fafafa; --muted: #27272a; --soft: #a1a1aa; --line: #27272a; --ring: #71717a;
+      --solid: #fafafa; --solid-ink: #18181b; --danger: #f87171; --ok: #4ade80; --shadow: none; } }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 1.2rem/1.5 system-ui, sans-serif; }
-  .page { max-width: 34rem; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; padding: 0 1rem; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 0; }
-  h1 { margin: 0; font-size: 1.35rem; letter-spacing: -.01em; display: flex; align-items: center; gap: .55rem; }
-  h1 i { font-style: normal; background: var(--accent); border-radius: .7rem; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; font-size: 1.2rem; }
-  header .right { display: flex; align-items: center; gap: .5rem; }
-  #out { font-size: .85rem; padding: .25rem .7rem; white-space: nowrap; }
-  h1 { white-space: nowrap; }
-  @media (max-width: 30rem) { h1 { font-size: 1.15rem; } header .badge span { display: none; } }
-  .hero { text-align: center; padding: .5rem 0 1.2rem; }
-  .hero h2 { margin: 0; font-size: 2rem; line-height: 1.15; letter-spacing: -.02em; }
-  .hero p { margin: .5rem 0 0; color: var(--soft); font-size: 1rem; }
-  .avatar { flex: none; width: 3rem; height: 3rem; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 800; font-size: 1.3rem; text-transform: uppercase; }
-  .who { display: flex; align-items: center; gap: .8rem; min-width: 0; }
-  .who b { display: block; font-size: 1.15rem; line-height: 1.3; }
-  .who small { display: block; color: var(--soft); font-size: .9rem; }
-  .callers { display: grid; gap: .6rem; margin-top: .8rem; }
-  .callers button { display: flex; align-items: center; gap: .8rem; text-align: left; width: 100%; }
-  .callers button:hover { border-color: var(--accent); }
-  .callers .go { margin-left: auto; font-size: 1.3rem; }
-  details > summary { cursor: pointer; font-weight: 700; font-size: 1.1rem; list-style: none; display: flex; justify-content: space-between; gap: .5rem; }
-  details > summary::-webkit-details-marker { display: none; }
-  details > summary::after { content: "+"; color: var(--soft); }
-  details[open] > summary::after { content: "−"; }
-  .typing { color: var(--soft); animation: blink 1.2s infinite; }
-  @keyframes blink { 50% { opacity: .45; } }
-  @media (prefers-reduced-motion: reduce) { .typing { animation: none; } }
-  .badge { font-size: .8rem; font-weight: 600; border: 2px solid var(--accent); border-radius: 99px; padding: .1rem .7rem; white-space: nowrap; }
-  input, select, button { font: inherit; color: inherit; }
-  button { cursor: pointer; border-radius: .9rem; border: 2px solid var(--line); background: var(--card); padding: .7rem 1rem; }
-  button:disabled { cursor: default; opacity: .65; }
-  :focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 1.2rem; padding: 1.2rem; box-shadow: 0 1px 2px #0000000d, 0 8px 24px -18px #00000055; }
-  .card h2 { margin: 0 0 .5rem; font-size: 1.3rem; }
-  label { display: block; margin-top: .8rem; font-size: 1rem; font-weight: 600; }
-  input, select { width: 100%; margin-top: .25rem; padding: .7rem; border-radius: .7rem; border: 2px solid var(--line); background: var(--bg); }
-  .primary { width: 100%; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; margin-top: 1rem; padding: .9rem; }
-  .link { width: 100%; border: 0; background: none; text-decoration: underline; margin-top: .3rem; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  .page { max-width: 30rem; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; padding: 0 1rem; }
+  svg.i { width: 1.1em; height: 1.1em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .9rem 0; }
+  h1 { margin: 0; font-size: 1.05rem; font-weight: 600; letter-spacing: -.01em; display: flex; align-items: center; gap: .5rem; white-space: nowrap; }
+  h1 span.mark { background: var(--primary); color: var(--primary-ink); border-radius: .5rem; width: 2rem; height: 2rem; display: grid; place-items: center; font-size: 1.15rem; }
+  header .right { display: flex; align-items: center; gap: .4rem; }
+  .badge { font-size: .75rem; font-weight: 500; background: var(--muted); border-radius: 99px; padding: .15rem .6rem; white-space: nowrap; }
+
+  input, select, textarea, button { font: inherit; color: inherit; }
+  button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.5rem; padding: .4rem .9rem; cursor: pointer;
+    font-size: .9rem; font-weight: 500; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; box-shadow: var(--shadow); transition: background .12s, border-color .12s, opacity .12s; }
+  button:hover { background: var(--muted); }
+  button:disabled { cursor: default; opacity: .5; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  .primary { width: 100%; min-height: 2.75rem; margin-top: 1.1rem; font-weight: 600; background: var(--primary); border-color: transparent; color: var(--primary-ink); }
+  .primary:hover { background: var(--primary-hover); }
+  .ghost, .link { border-color: transparent; background: none; box-shadow: none; }
+  .link { width: 100%; margin-top: .35rem; color: var(--soft); }
+  .danger { color: var(--danger); }
+
+  label { display: block; margin-top: .9rem; font-size: .875rem; font-weight: 500; }
+  input, select, textarea { width: 100%; margin-top: .35rem; padding: .55rem .75rem; min-height: 2.6rem; font-size: 1rem; font-weight: 400;
+    background: var(--card); border: 1px solid var(--line); border-radius: .5rem; box-shadow: var(--shadow); }
+  textarea { resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent); }
+  ::placeholder { color: var(--soft); }
+  select { appearance: none; padding-right: 2.2rem; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right .7rem center; }
+  input[type="checkbox"] { width: 1.1rem; height: 1.1rem; min-height: 0; margin: 0; accent-color: var(--solid); box-shadow: none; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1.25rem; box-shadow: var(--shadow); }
+  .card h2 { margin: 0; font-size: 1.1rem; font-weight: 600; letter-spacing: -.01em; }
+  .card h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+  .card p { margin: .25rem 0; color: var(--soft); font-size: .875rem; }
+  .hero { text-align: center; padding: 1.25rem 0 1.5rem; }
+  .hero h2 { margin: 0; font-size: 1.85rem; line-height: 1.15; letter-spacing: -.03em; }
+  .hero p { margin: .6rem 0 0; color: var(--soft); font-size: .95rem; }
+
   #app, #callView { flex: 1; display: flex; flex-direction: column; }
-  nav { display: flex; gap: .3rem; margin-bottom: .9rem; background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: .3rem; }
-  nav button { flex: 1; font-size: 1rem; padding: .45rem; border: 0; border-radius: 99px; background: none; }
-  nav button[aria-current="page"] { background: var(--ink); color: var(--bg); font-weight: 600; }
-  #familyView .card, #dialer { margin-bottom: .8rem; }
-  #parents .row button { font-size: .95rem; }
-  .card h3 { margin: 0; font-size: 1.15rem; }
-  .card p { margin: .2rem 0; color: var(--soft); font-size: .95rem; }
-  textarea { font: inherit; color: inherit; width: 100%; margin-top: .25rem; padding: .7rem; border-radius: .7rem; border: 2px solid var(--line); background: var(--bg); }
-  .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
-  .chips button, .card .row button { font-size: 1rem; padding: .45rem .8rem; }
+  nav { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem; margin-bottom: .9rem; background: var(--muted); border-radius: .65rem; padding: .25rem; }
+  nav button { min-height: 2.1rem; border: 0; background: none; box-shadow: none; color: var(--soft); }
+  nav button:hover { background: none; color: var(--ink); }
+  nav button[aria-current="page"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px #0000001f; }
+
+  #familyView .card, #dialer { margin-bottom: .75rem; }
+  .avatar { flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--muted); color: var(--ink); display: grid; place-items: center; font-weight: 600; font-size: .95rem; text-transform: uppercase; }
+  .who { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+  .who b { display: block; font-size: .95rem; font-weight: 600; line-height: 1.35; }
+  .who small { display: block; color: var(--soft); font-size: .825rem; }
+  .callers { display: grid; gap: .5rem; margin-top: .9rem; }
+  .callers button { justify-content: flex-start; text-align: left; width: 100%; padding: .65rem .75rem; line-height: 1.35; }
+  .callers .go { margin-left: auto; color: var(--soft); display: flex; }
+  .facts { display: grid; gap: .35rem; margin: .5rem 0 0; }
+  .facts p { display: flex; gap: .55rem; margin: 0; overflow-wrap: anywhere; }
+  .facts svg { margin-top: .2rem; }
+  .tabs { display: inline-flex; gap: .2rem; margin: .8rem 0 .2rem; background: var(--muted); border-radius: .55rem; padding: .2rem; }
+  .tabs button { min-height: 1.8rem; padding: .1rem .8rem; font-size: .8rem; border: 0; background: none; box-shadow: none; color: var(--soft); }
+  .tabs button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px #0000001f; }
+  .row { display: flex; gap: .5rem; margin-top: .9rem; }
+  .row button { flex: 1; }
   .feed { max-height: 14rem; overflow-y: auto; }
-  .feed p { border-top: 1px solid var(--line); padding-top: .5rem; margin-top: .5rem; color: var(--ink); }
+  .feed p { border-top: 1px solid var(--line); padding-top: .6rem; margin-top: .6rem; color: var(--ink); }
   .feed small { display: block; color: var(--soft); }
-  .tabs { display: flex; gap: .4rem; margin: .5rem 0; }
-  .tabs button { font-size: .95rem; padding: .3rem .8rem; }
-  .tabs button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   .check { display: flex; align-items: center; gap: .6rem; font-weight: 400; }
-  .check input { width: 1.3rem; height: 1.3rem; margin: 0; }
-  .person { border-top: 1px solid var(--line); padding: .6rem 0; }
-  .profile { display: flex; justify-content: space-between; align-items: start; gap: .75rem; font-size: .95rem; }
-  .profile p { margin: 0; color: var(--soft); }
-  .profile strong { color: var(--ink); display: block; font-size: 1.1rem; }
-  #home { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  .profile button { font-size: .95rem; padding: .4rem .8rem; white-space: nowrap; }
-  #log { flex: 1; display: flex; flex-direction: column; gap: .7rem; padding: 1rem 0; }
-  #log p { margin: 0; max-width: 88%; padding: .75rem 1rem; border-radius: 1.2rem; background: var(--card); border: 1px solid var(--line); align-self: flex-start; border-bottom-left-radius: .3rem; font-size: 1.35rem; }
-  #log p.me { align-self: flex-end; background: var(--me); color: var(--me-ink); border-color: var(--me); border-radius: 1.2rem 1.2rem .3rem 1.2rem; }
+  .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .6rem; }
+  .head h2 { margin: 0; font-size: 1.1rem; font-weight: 600; }
+  button.small { min-height: 2rem; padding: .2rem .65rem; font-size: .8rem; }
+  .notify { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
+  .notify .head { margin-bottom: .2rem; }
+  .notify h4 { margin: 0; font-size: .85rem; font-weight: 600; }
+  .person { display: flex; align-items: center; gap: .4rem; }
+  .person span { flex: 1; min-width: 0; font-size: .875rem; overflow-wrap: anywhere; }
+  .person small { display: block; color: var(--soft); }
+  #search { margin: 0 0 .75rem; }
+  #noMatch { color: var(--soft); text-align: center; font-size: .875rem; }
+  .phone { display: flex; gap: .4rem; align-items: center; margin-top: .35rem; }
+  .phone input { margin: 0; }
+  .phone input.cc { width: 4.5rem; flex: none; }
+  #morePhone { margin-top: .5rem; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  .actions { display: flex; flex: none; }
+  button.icon { flex: none; width: 2.5rem; min-height: 2.5rem; padding: 0; border-color: transparent; background: none; box-shadow: none; }
+  button.icon:hover { background: var(--muted); }
+  details > summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-weight: 600; font-size: .95rem; list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary svg { color: var(--soft); transition: transform .15s; }
+  details[open] > summary svg { transform: rotate(180deg); }
+
+  .profile { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .85rem 1rem; }
+  #hangup { white-space: nowrap; flex: none; }
+  #log { flex: 1; display: flex; flex-direction: column; gap: .6rem; padding: 1rem 0; }
+  #log p { margin: 0; max-width: 85%; padding: .7rem .95rem; border-radius: 1rem; background: var(--muted); align-self: flex-start; border-bottom-left-radius: .25rem; font-size: 1.2rem; }
+  #log p.me { align-self: flex-end; background: var(--solid); color: var(--solid-ink); border-radius: 1rem 1rem .25rem 1rem; }
+  #log p.typing { color: var(--soft); font-size: 1rem; animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .45; } }
+  #booked { display: flex; gap: .75rem; align-items: center; margin-bottom: .6rem; padding: .85rem 1rem; text-align: left; border: 1px solid var(--ok); border-radius: .75rem; background: color-mix(in srgb, var(--ok) 12%, var(--card)); }
+  #booked svg.i { width: 1.8rem; height: 1.8rem; color: var(--ok); }
+  #booked b { display: block; color: var(--ok); font-size: 1.15rem; }
+  #booked span span { display: block; font-size: .9rem; }
   .dock { position: sticky; bottom: 0; background: var(--bg); text-align: center; padding: .5rem 0 calc(1rem + env(safe-area-inset-bottom)); }
-  #talk { width: 9rem; height: 9rem; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 700; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; line-height: 1.2; padding: .5rem; }
-  #talk svg { width: 2.6rem; height: 2.6rem; fill: currentColor; }
-  #talk.rec { background: var(--stop); color: #fff; animation: pulse 1.4s infinite; }
-  @keyframes pulse { from { box-shadow: 0 0 0 0 #c6282899; } to { box-shadow: 0 0 0 1.4rem #c6282800; } }
-  @media (prefers-reduced-motion: reduce) { #talk.rec { animation: none; outline: 6px solid #c6282855; } }
-  .row { display: flex; gap: .6rem; margin-top: .7rem; }
-  .row button { flex: 1; font-size: 1.05rem; }
-  #status { margin: .4rem 0; min-height: 1.8rem; text-align: center; color: var(--soft); }
-  /* keep messages on screen: the forms are longer than the window */
-  #status:not(:empty) { position: sticky; bottom: .5rem; padding: .6rem; border-radius: .6rem;
-    background: var(--me); color: var(--me-ink); }
-  footer { font-size: .8rem; color: var(--soft); text-align: center; padding: .5rem 0 1rem; }
+  #talk { width: 8.5rem; height: 8.5rem; border-radius: 50%; flex-direction: column; gap: .3rem; border: 0; background: var(--primary); color: var(--primary-ink); font-weight: 600; font-size: 1.05rem; line-height: 1.2; box-shadow: 0 0 0 .5rem color-mix(in srgb, var(--primary) 22%, transparent); }
+  #talk:hover { background: var(--primary-hover); }
+  #talk svg.i { width: 2.4rem; height: 2.4rem; }
+  #talk.rec { background: #dc2626; color: #fff; animation: pulse 1.4s infinite; }
+  @keyframes pulse { from { box-shadow: 0 0 0 0 #dc262699; } to { box-shadow: 0 0 0 1.3rem #dc262600; } }
+  @media (prefers-reduced-motion: reduce) { #talk.rec, #log p.typing { animation: none; } #talk.rec { outline: 6px solid #dc262655; } }
+
+  dialog { width: min(24rem, calc(100vw - 2rem)); padding: 1.25rem; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: .75rem; box-shadow: 0 20px 50px #00000040; }
+  dialog::backdrop { background: #00000099; }
+  dialog h2 { margin: 0 0 .35rem; font-size: 1.05rem; }
+  dialog p { margin: 0; color: var(--soft); font-size: .875rem; }
+  dialog .row { justify-content: flex-end; margin-top: 1.1rem; }
+  dialog .row button { flex: 0 0 auto; width: auto; min-height: 2.5rem; margin: 0; }
+  dialog .error { color: var(--danger); margin-top: .6rem; }
+  dialog .error:empty { display: none; }
+  dialog .yes { background: #dc2626; border-color: transparent; color: #fff; }
+
+  #status { margin: .4rem 0; min-height: 1.6rem; text-align: center; color: var(--soft); font-size: .875rem; }
+  /* a toast, so messages stay on screen: the forms are longer than the window */
+  #status:not(:empty) { position: sticky; bottom: .75rem; z-index: 1; align-self: center; padding: .55rem .9rem; border-radius: .6rem;
+    background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 8px 24px #00000033; }
+  footer { font-size: .75rem; color: var(--soft); text-align: center; padding: .75rem 0 1rem; }
 </style>
+<svg xmlns="http://www.w3.org/2000/svg" hidden><symbol id="i-car" viewBox="0 0 24 24"><path d="M19 17h2a1 1 0 0 0 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.700 10.600 16 10 16 10s-1.3-1.4-2.200-2.300c-.5-.4-1.100-.7-1.800-.7H5c-.6 0-1.100.4-1.400.9l-1.400 2.900A4 4 0 0 0 2 12v4a1 1 0 0 0 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.200 2 19.800 19.800 0 0 1-8.600-3.100 19.500 19.500 0 0 1-6-6A19.800 19.800 0 0 1 2.100 4.200 2 2 0 0 1 4.100 2h3a2 2 0 0 1 2 1.700c.1 1 .4 1.900.7 2.800a2 2 0 0 1-.4 2.100L8.100 9.900a16 16 0 0 0 6 6l1.300-1.300a2 2 0 0 1 2.100-.4c.9.3 1.800.6 2.800.7a2 2 0 0 1 1.700 2z"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/></symbol><symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.500 8.500a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol><symbol id="i-redo" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.700L3 8M3 3v5h5"/></symbol><symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5zM15 5l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20"/></symbol><symbol id="i-note" viewBox="0 0 24 24"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8z"/><path d="M15 3v6h6M7 13h8M7 17h6"/></symbol></svg>
 <div class="page">
   <header>
-    <h1><i>🚕</i>Cab by voice</h1>
+    <h1><span class="mark"><svg class="i" aria-hidden="true"><use href="#i-car"/></svg></span>Cab by voice</h1>
     <div class="right">
       <span class="badge">Demo<span> · mock rides</span></span>
-      <button id="out" type="button" hidden>Sign out</button>
+      <button id="out" class="ghost" type="button" aria-label="Sign out" title="Sign out" hidden><svg class="i" aria-hidden="true"><use href="#i-out"/></svg></button>
     </div>
   </header>
 
@@ -126,7 +174,7 @@
         <p>This page stands in for the phone. Tap a person to call as them.</p>
         <div class="callers" id="known"></div>
         <label>Or type a number <input id="number" type="tel" inputmode="tel" required></label>
-        <button class="primary">📞 Call</button>
+        <button class="primary"><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg> Call</button>
       </form>
       <div id="talking" hidden style="flex:1;display:flex;flex-direction:column">
         <div class="card profile">
@@ -135,78 +183,94 @@
         </div>
         <div id="log" aria-live="polite"></div>
         <div class="dock">
+          <div id="booked" role="status" hidden><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span><b id="bookedTitle"></b><span id="trip"></span></span></div>
           <button id="talk">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.500-3.500v-6a3.500 3.500 0 0 0-7 0v6A3.500 3.500 0 0 0 12 15Zm6-3.500a1 1 0 1 1 2 0 8 8 0 0 1-7 7.940V22a1 1 0 1 1-2 0v-2.560a8 8 0 0 1-7-7.940 1 1 0 1 1 2 0 6 6 0 0 0 12 0Z"/></svg>
+            <svg class="i" aria-hidden="true"><use href="#i-mic"/></svg>
             <span id="talkText"></span>
           </button>
           <div class="row" id="more" hidden>
-            <button id="again"></button>
-            <button id="call"></button>
+            <button id="again"><svg class="i" aria-hidden="true"><use href="#i-volume"/></svg><span></span></button>
+            <button id="call"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg><span></span></button>
           </div>
         </div>
       </div>
     </section>
 
     <section id="familyView" hidden>
+      <div class="head">
+        <h2>Parents</h2>
+        <button id="addParent" class="small" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add</button>
+      </div>
+      <input id="search" type="search" placeholder="Search by name or relationship" aria-label="Search parents">
+      <p id="noMatch" hidden>No parent matches that.</p>
       <div id="parents"></div>
-      <details id="parentBox" class="card">
-      <summary id="formTitle">Add a parent</summary>
-      <form id="parentForm">
-        <label>Name <input id="pname" required></label>
-        <label>Relation <input id="relation" placeholder="Mother, father…"></label>
-        <label>Their phone numbers (one per line) <textarea id="pphones" rows="2" required></textarea></label>
-        <label>Language
-          <select id="language">
-            <option value="te-IN">తెలుగు (Telugu)</option><option value="hi-IN">हिन्दी (Hindi)</option>
-            <option value="en-IN">English</option><option value="ta-IN">தமிழ் (Tamil)</option>
-            <option value="kn-IN">ಕನ್ನಡ (Kannada)</option><option value="ml-IN">മലയാളം (Malayalam)</option>
-            <option value="mr-IN">मराठी (Marathi)</option><option value="bn-IN">বাংলা (Bengali)</option>
-            <option value="gu-IN">ગુજરાતી (Gujarati)</option><option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
-            <option value="od-IN">ଓଡ଼ିଆ (Odia)</option>
-          </select>
-        </label>
-        <label>Home address <input id="address" placeholder="Area, city" required></label>
-        <label>Notes for the family <textarea id="notes" rows="2" placeholder="Needs help with stairs, usual doctor…"></textarea></label>
-        <button class="primary">Save</button>
-        <button class="link" type="button" id="clear">Clear</button>
-      </form>
-      </details>
-      <div class="card">
-        <h2>Notifications</h2>
+      <details class="card">
+        <summary><span>Recent notifications</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></summary>
         <p>Shown here only. Nothing is sent by SMS yet.</p>
         <div id="events" class="feed"></div>
-      </div>
-      <details id="contactBox" class="card">
-      <summary>Who gets notified</summary>
-      <form id="contactForm">
-        <div id="people"></div>
-        <label>Name <input id="wname" placeholder="Me, my husband…" required></label>
-        <label>Phone number <input id="wnumber" type="tel" inputmode="tel" required></label>
-        <p>Notify them about:</p>
-        <div id="wparents"></div>
-        <button class="primary" id="wsave">Add person</button>
-        <button class="link" type="button" id="wclear">Clear</button>
-      </form>
       </details>
     </section>
   </main>
 
   <p id="status" role="status"></p>
+  <dialog id="parentDialog" aria-labelledby="formTitle">
+    <form id="parentForm">
+      <h2 id="formTitle">Add a parent</h2>
+      <label>Name <input id="pname" required></label>
+      <label>Relation <input id="relation" placeholder="Mother, father…"></label>
+      <label>Their phone numbers</label>
+      <div id="pphones"></div>
+      <button id="morePhone" class="small" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add another number</button>
+      <label>Language
+        <select id="language">
+          <option value="te-IN">తెలుగు (Telugu)</option><option value="hi-IN">हिन्दी (Hindi)</option>
+          <option value="en-IN">English</option><option value="ta-IN">தமிழ் (Tamil)</option>
+          <option value="kn-IN">ಕನ್ನಡ (Kannada)</option><option value="ml-IN">മലയാളം (Malayalam)</option>
+          <option value="mr-IN">मराठी (Marathi)</option><option value="bn-IN">বাংলা (Bengali)</option>
+          <option value="gu-IN">ગુજરાતી (Gujarati)</option><option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
+          <option value="od-IN">ଓଡ଼ିଆ (Odia)</option>
+        </select>
+      </label>
+      <label>Home address <input id="address" placeholder="Area, city" required></label>
+      <label>Notes for the family <textarea id="notes" rows="2" placeholder="Needs help with stairs, usual doctor…"></textarea></label>
+      <p class="error" role="alert"></p>
+      <div class="row"><button type="button" class="cancel">Cancel</button><button class="primary">Save</button></div>
+    </form>
+  </dialog>
+  <dialog id="contactDialog" aria-labelledby="contactTitle">
+    <form id="contactForm">
+      <h2 id="contactTitle">Who gets notified</h2>
+      <label>Name <input id="wname" placeholder="Me, my husband…" required></label>
+      <label>Phone number</label>
+      <div id="wphone"></div>
+      <label>Notify them about</label>
+      <div id="wparents"></div>
+      <p class="error" role="alert"></p>
+      <div class="row"><button type="button" class="cancel">Cancel</button><button class="primary">Save</button></div>
+    </form>
+  </dialog>
+  <dialog id="ask" aria-labelledby="askTitle">
+    <form method="dialog">
+      <h2 id="askTitle"></h2>
+      <p id="askText"></p>
+      <div class="row"><button value="no">Cancel</button><button value="yes" class="yes">Remove</button></div>
+    </form>
+  </dialog>
   <footer>Place search: &copy; OpenStreetMap contributors, and Google Maps.</footer>
 </div>
 <script>
 const $ = id => document.getElementById(id);
 // Button words for the person speaking. Other languages see English.
 const WORDS = {
-  "en-IN": { start: "Start", talk: "Tap to talk", stop: "Tap to stop", again: "Hear again", restart: "New call",
+  "en-IN": { booked: "Ride booked", start: "Start", talk: "Tap to talk", stop: "Tap to stop", again: "Hear again", restart: "New call",
              listening: "Listening…", thinking: "One moment…", mic: "Please allow the microphone.",
-             done: "Done. Tap to cancel or book another.", hint: "Tap the yellow button to begin." },
-  "te-IN": { start: "మొదలుపెట్టండి", talk: "మాట్లాడండి", stop: "ఆపండి", again: "మళ్ళీ వినండి", restart: "కొత్త కాల్",
+             done: "Done. Tap to cancel or book another.", hint: "Tap the big button to begin." },
+  "te-IN": { booked: "రైడ్ బుక్ అయింది", start: "మొదలుపెట్టండి", talk: "మాట్లాడండి", stop: "ఆపండి", again: "మళ్ళీ వినండి", restart: "కొత్త కాల్",
              listening: "వింటున్నాను…", thinking: "ఒక్క క్షణం…", mic: "మైక్రోఫోన్‌ను అనుమతించండి.",
-             done: "పూర్తయింది. రద్దు చేయాలన్నా, మరొకటి బుక్ చేయాలన్నా నొక్కండి.", hint: "మొదలుపెట్టడానికి పసుపు బటన్ నొక్కండి." },
-  "hi-IN": { start: "शुरू करें", talk: "बोलिए", stop: "रोकिए", again: "फिर सुनें", restart: "नई कॉल",
+             done: "పూర్తయింది. రద్దు చేయాలన్నా, మరొకటి బుక్ చేయాలన్నా నొక్కండి.", hint: "మొదలుపెట్టడానికి పెద్ద బటన్ నొక్కండి." },
+  "hi-IN": { booked: "सवारी बुक हो गई", start: "शुरू करें", talk: "बोलिए", stop: "रोकिए", again: "फिर सुनें", restart: "नई कॉल",
              listening: "सुन रहे हैं…", thinking: "एक क्षण…", mic: "कृपया माइक्रोफ़ोन की अनुमति दें।",
-             done: "हो गया। रद्द करने या दूसरी बुकिंग के लिए दबाएँ।", hint: "शुरू करने के लिए पीला बटन दबाएँ।" },
+             done: "हो गया। रद्द करने या दूसरी बुकिंग के लिए दबाएँ।", hint: "शुरू करने के लिए बड़ा बटन दबाएँ।" },
 };
 let words = WORDS["en-IN"], state = "idle", recorder, player, timer, creating = false, call = 0;
 let family = null, editing = null, watching = null, historyOf = null, refresh;
@@ -230,6 +294,14 @@ function hangUp() {
   if (recorder && recorder.state === "recording") { recorder.onstop = null; recorder.stop(); }
   if (recorder) recorder.stream.getTracks().forEach(t => t.stop());
   $("log").textContent = "";
+  showRide(null);
+}
+
+function showRide(ride) {
+  $("booked").hidden = !ride;
+  if (!ride) return;
+  $("bookedTitle").textContent = words.booked;
+  $("trip").textContent = `${ride.from} → ${ride.to} · ${ride.riders} ${ride.riders === 1 ? "person" : "people"} · ${ride.vehicle}`;
 }
 
 function el(tag, text, parent) {
@@ -240,18 +312,44 @@ function el(tag, text, parent) {
 }
 
 // A null overview means signed out.
+function icon(name, parent) {
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), use = document.createElementNS(ns, "use");
+  svg.setAttribute("class", "i"); svg.setAttribute("aria-hidden", "true"); use.setAttribute("href", "#i-" + name);
+  svg.append(use); parent.append(svg);
+}
+
+// Our own "are you sure?" box. Resolves true only for the Remove button.
+function sure(title, text) {
+  $("askTitle").textContent = title; $("askText").textContent = text;
+  $("ask").returnValue = "no";
+  $("ask").showModal();
+  return new Promise(done => $("ask").addEventListener("close", () => done($("ask").returnValue === "yes"), { once: true }));
+}
+
+// A small icon-only button; the label is read aloud and shown on hover.
+function iconButton(name, label, parent) {
+  const button = el("button", "", parent);
+  button.type = "button"; button.className = name === "trash" ? "icon danger" : "icon";
+  button.title = label; button.setAttribute("aria-label", label);
+  icon(name, button);
+  return button;
+}
+
+function fact(name, text, parent) {
+  const p = el("p", "", parent);
+  icon(name, p); el("span", text, p);
+}
+
 function show(overview) {
   clearInterval(refresh);
+  document.querySelectorAll("dialog[open]").forEach(d => d.close());
   family = overview; historyOf = null;
+  $("search").value = "";
   endCall();
   $("auth").hidden = !!overview; $("app").hidden = !overview; $("out").hidden = !overview;
   $("status").textContent = "";
   if (!overview) return;
   fill(overview);
-  resetForm();
-  resetPerson();
-  $("parentBox").open = !overview.parents.length;  // a new family starts on the form
-  $("contactBox").open = false;
   tab(overview.parents.length ? "call" : "family");
   // New notifications appear without reloading. The forms are left alone.
   refresh = setInterval(async () => {
@@ -295,37 +393,75 @@ function parentChecks(chosen) {
     box.checked = !chosen || chosen.includes(p.pid);
     label.append(p.name);
   });
-  if (!family.parents.length) el("p", "Add a parent first. They will hear about everyone you add.", $("wparents"));
 }
 
-function resetPerson() {
-  watching = null;
+// One number: a country code (+91 unless changed) and the number itself.
+function phoneRow(box, saved = "") {
+  const row = el("div", "", box); row.className = "phone";
+  const code = el("input", "", row); code.className = "cc"; code.type = "tel"; code.required = true;
+  code.pattern = "[+][0-9]{1,3}"; code.title = "Country code, such as +91"; code.setAttribute("aria-label", "Country code");
+  const number = el("input", "", row); number.className = "num"; number.type = "tel"; number.inputMode = "numeric";
+  number.required = true; number.setAttribute("aria-label", "Phone number");
+  code.value = saved.length > 10 ? "+" + saved.slice(0, -10) : "+91";
+  number.value = saved.slice(-10);
+  const check = () => {
+    const india = code.value === "+91";
+    number.pattern = india ? "[0-9]{10}" : "[0-9]{6,12}";
+    number.title = number.placeholder = india ? "10-digit number" : "Phone number";
+  };
+  code.oninput = check; check();
+  number.oninput = () => {
+    let digits = number.value.replace(/\D/g, "");
+    // a pasted number often carries +91 or a leading 0
+    if (code.value === "+91" && digits.length > 10) digits = digits.replace(/^(91(?=\d{10}$)|0(?=\d{10}$))/, "");
+    number.value = digits;
+  };
+  if (box.id === "pphones") {
+    const remove = iconButton("trash", "Remove this number", row);
+    remove.onclick = () => { if (box.children.length > 1) row.remove(); else number.value = ""; };
+  }
+}
+const numbersIn = box => [...$(box).children].map(row => row.querySelector(".cc").value + row.querySelector(".num").value);
+
+function openDialog(id) {
+  $(id).querySelector(".error").textContent = "";
+  $(id).showModal();
+}
+
+// With a person: change them. Without: add one for this parent.
+function openContact(watcher, pid) {
+  watching = watcher ? watcher.number : null;
   $("contactForm").reset();
-  $("wsave").textContent = "Add person";
-  parentChecks(null);
+  $("contactTitle").textContent = watcher ? `Edit ${watcher.name || "contact"}` : "Who gets notified";
+  if (watcher) $("wname").value = watcher.name;
+  $("wphone").textContent = "";
+  phoneRow($("wphone"), watcher ? watcher.number : "");
+  parentChecks(watcher ? watcher.pids : [pid]);
+  openDialog("contactDialog");
 }
 
-function drawPeople() {
-  $("people").textContent = "";
-  family.watchers.forEach(w => {
-    const names = w.pids ? family.parents.filter(p => w.pids.includes(p.pid)).map(p => p.name) : ["everyone"];
-    const box = el("div", "", $("people")); box.className = "person";
-    el("h3", w.name || "Family", box);
-    el("p", `📞 ${w.number} · about ${names.join(", ") || "nobody"}`, box);
-    const row = el("div", "", box); row.className = "row";
-    const change = el("button", "Edit", row); change.type = "button";
-    change.onclick = () => {
-      watching = w.number;
-      $("contactBox").open = true;
-      $("wname").value = w.name; $("wnumber").value = w.number; $("wsave").textContent = "Save changes";
-      parentChecks(w.pids);
-    };
-    const remove = el("button", "Remove", row); remove.type = "button";
-    remove.onclick = async () => {
-      if (!confirm(`Stop notifying ${w.name || w.number}?`)) return;
-      await save("/watcher/delete", { number: w.number });
-      resetPerson();
-    };
+// Stop telling one person about one parent; they stay on the others.
+async function unfollow(w, p) {
+  if (!await sure(`Stop telling ${w.name || w.number} about ${p.name}?`, "Other parents they follow are not changed.")) return;
+  const rest = (w.pids || family.parents.map(x => x.pid)).filter(id => id !== p.pid);
+  if (rest.length) await save("/watcher/save", { old_number: w.number, name: w.name || "Family", number: w.number, pids: rest });
+  else await save("/watcher/delete", { number: w.number });
+}
+
+function drawNotify(p, card) {
+  const box = el("div", "", card); box.className = "notify";
+  const head = el("div", "", box); head.className = "head";
+  el("h4", "Who gets notified", head);
+  const add = el("button", "", head); add.type = "button"; add.className = "small";
+  icon("plus", add); add.append("Add");
+  add.onclick = () => openContact(null, p.pid);
+  const followers = family.watchers.filter(w => !w.pids || w.pids.includes(p.pid));
+  if (!followers.length) el("p", "Nobody yet.", box);
+  followers.forEach(w => {
+    const row = el("div", "", box); row.className = "person";
+    const who = el("span", w.name || "Family", row); el("small", w.number, who);
+    iconButton("pencil", `Edit ${w.name || w.number}`, row).onclick = () => openContact(w);
+    iconButton("trash", `Remove ${w.name || w.number}`, row).onclick = () => unfollow(w, p);
   });
 }
 
@@ -348,7 +484,15 @@ function fill(overview) {
   $("parents").textContent = ""; $("known").textContent = "";
   overview.parents.forEach(p => {
     const card = el("div", "", $("parents")); card.className = "card";
-    person(p, p.relation || "Parent", el("div", "", card));
+    card.dataset.find = `${p.name}\n${p.relation}`.toLowerCase();  // name or relationship only
+    const top = el("div", "", card); top.className = "top";
+    person(p, p.relation || "Parent", el("div", "", top));
+    const actions = el("div", "", top); actions.className = "actions";
+    iconButton("pencil", `Edit ${p.name}`, actions).onclick = () => edit(p);
+    iconButton("trash", `Remove ${p.name}`, actions).onclick = async () => {
+      if (!await sure(`Remove ${p.name}?`, "Their places and ride history are deleted.")) return;
+      await save("/parent/delete", { pid: p.pid });
+    };
     const tabs = el("div", "", card); tabs.className = "tabs";
     ["Details", "History"].forEach(name => {
       const button = el("button", name, tabs);
@@ -359,53 +503,66 @@ function fill(overview) {
       const box = el("div", "Loading…", card); box.id = "history"; box.className = "feed";
       return;
     }
-    el("p", `📞 ${p.phones.join(", ")}`, card);
-    el("p", `🗣️ ${languageName(p.language)}`, card);
-    el("p", `🏠 ${p.address}`, card);
-    if (p.notes) el("p", `📝 ${p.notes}`, card);
-    const row = el("div", "", card); row.className = "row";
-    el("button", "Edit", row).onclick = () => edit(p);
-    el("button", "Remove", row).onclick = async () => {
-      if (!confirm(`Remove ${p.name}? Their places and ride history are deleted.`)) return;
-      await save("/parent/delete", { pid: p.pid });
-      resetForm(); resetPerson();
-    };
+    const facts = el("div", "", card); facts.className = "facts";
+    fact("phone", p.phones.join(", "), facts);
+    fact("globe", languageName(p.language), facts);
+    fact("home", p.address, facts);
+    if (p.notes) fact("note", p.notes, facts);
+    drawNotify(p, card);
   });
   overview.parents.forEach(p => p.phones.forEach(number => {
     const pick = el("button", "", $("known")); pick.type = "button";
     person(p, `${number} · ${languageName(p.language)}`, pick);
-    el("span", "📞", pick).className = "go";
+    const go = el("span", "", pick); go.className = "go"; icon("phone", go);
     pick.onclick = () => { $("number").value = number; $("dialer").requestSubmit(); };
   }));
-  drawPeople();
+  if (!overview.parents.length) {
+    const empty = el("div", "", $("parents")); empty.className = "card";
+    el("h3", "No parents yet", empty);
+    el("p", "Press Add, then enter their name, phone number, language and home.", empty);
+  }
+  $("search").hidden = !overview.parents.length;
+  filterParents();
   drawHistory();
 }
 
-function edit(p) {
-  editing = p.pid;
-  $("formTitle").textContent = `Edit ${p.name}`;
-  $("pname").value = p.name; $("relation").value = p.relation; $("notes").value = p.notes;
-  $("pphones").value = p.phones.join("\n"); $("language").value = p.language; $("address").value = p.address;
-  $("parentBox").open = true;
-  $("parentBox").scrollIntoView();
+function filterParents() {
+  const wanted = $("search").value.trim().toLowerCase();
+  const cards = [...$("parents").children];
+  cards.forEach(card => { card.hidden = !(card.dataset.find || "").includes(wanted); });
+  $("noMatch").hidden = !wanted || cards.some(card => !card.hidden);
 }
 
-function resetForm() {
-  editing = null;
+// With a parent: change them. Without: add one.
+function edit(p) {
+  editing = p ? p.pid : null;
   $("parentForm").reset();
-  $("formTitle").textContent = "Add a parent";
+  $("formTitle").textContent = p ? `Edit ${p.name}` : "Add a parent";
+  if (p) {
+    $("pname").value = p.name; $("relation").value = p.relation; $("notes").value = p.notes;
+    $("language").value = p.language; $("address").value = p.address;
+  }
+  $("pphones").textContent = "";
+  (p ? p.phones : [""]).forEach(number => phoneRow($("pphones"), number));
+  openDialog("parentDialog");
 }
 
 async function save(path, body) {
-  $("status").textContent = "Please wait…";
+  const open = document.querySelector("#parentDialog[open], #contactDialog[open]");
+  const error = open && open.querySelector(".error"), button = open && open.querySelector(".primary");
+  if (error) error.textContent = "";
+  if (button) { button.disabled = true; button.textContent = "Saving…"; }
   try {
     fill(await post(path, JSON.stringify(body)));
+    if (open) open.close();
     $("status").textContent = "Saved.";
     return true;
   } catch (e) {
     if (e.status === 401) show(null);
-    $("status").textContent = e.message;
+    else (error || $("status")).textContent = e.message;
     return false;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "Save"; }
   }
 }
 
@@ -457,25 +614,28 @@ $("tabFamily").onclick = async () => {
   fill(await post("/family", "{}").catch(() => family));
 };
 
-const lines = id => $(id).value.split("\n").map(s => s.trim()).filter(Boolean);
-
 $("parentForm").onsubmit = async e => {
   e.preventDefault();
   endCall();
-  const body = { pid: editing, name: $("pname").value, relation: $("relation").value, notes: $("notes").value,
-                 phones: lines("pphones"), language: $("language").value, address: $("address").value };
-  if (await save("/parent/save", body)) { resetForm(); resetPerson(); $("parentBox").open = false; }
+  await save("/parent/save", { pid: editing, name: $("pname").value, relation: $("relation").value, notes: $("notes").value,
+                               phones: numbersIn("pphones"), language: $("language").value, address: $("address").value });
 };
-$("clear").onclick = resetForm;
 $("contactForm").onsubmit = async e => {
   e.preventDefault();
   const boxes = [...$("wparents").querySelectorAll("input")];
-  const all = boxes.every(b => b.checked);  // "all" also covers parents added later
-  const body = { old_number: watching, name: $("wname").value, number: $("wnumber").value,
-                 pids: all ? null : boxes.filter(b => b.checked).map(b => Number(b.value)) };
-  if (await save("/watcher/save", body)) resetPerson();
+  let pids = boxes.filter(b => b.checked).map(b => Number(b.value));
+  // Adding a number that is already listed keeps the parents they follow.
+  const digits = s => s.replace(/\D/g, "").slice(-10);
+  const known = !watching && family.watchers.find(w => digits(w.number) === digits(numbersIn("wphone")[0]));
+  if (known) pids = [...new Set([...pids, ...(known.pids || boxes.map(b => Number(b.value)))])];
+  const all = boxes.length === pids.length;  // "all" also covers parents added later
+  await save("/watcher/save", { old_number: watching, name: $("wname").value, number: numbersIn("wphone")[0],
+                                pids: all ? null : pids });
 };
-$("wclear").onclick = resetPerson;
+$("addParent").onclick = () => edit(null);
+$("morePhone").onclick = () => { phoneRow($("pphones")); $("pphones").lastChild.querySelector(".num").focus(); };
+$("search").oninput = filterParents;
+document.querySelectorAll("dialog .cancel").forEach(b => b.onclick = () => b.closest("dialog").close());
 
 // Recognise the caller, then the assistant speaks first.
 $("dialer").onsubmit = async e => {
@@ -487,8 +647,8 @@ $("dialer").onsubmit = async e => {
     words = WORDS[caller.language] || WORDS["en-IN"];
     $("who").textContent = `${caller.name} is calling`;
     $("face").textContent = caller.name.slice(0, 1);
-    $("again").textContent = "🔊 " + words.again;
-    $("call").textContent = "↻ " + words.restart;
+    $("again").lastChild.textContent = words.again;
+    $("call").lastChild.textContent = words.restart;
     $("dialer").hidden = true; $("talking").hidden = false;
     send("/start");
   } catch (err) {
@@ -513,6 +673,7 @@ async function send(path, body) {
   try {
     const data = await post(path, body).finally(() => waiting.remove());
     if (mine !== call) return;
+    showRide(data.ride);
     add(data.heard, "me"); add(data.reply, "");
     player = new Audio("data:audio/wav;base64," + data.audio);
     player.play().catch(() => {});
