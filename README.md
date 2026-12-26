@@ -51,6 +51,13 @@ The app works out the place, reads the trip back, and books only after a clear y
 - A call cut in the middle can be resumed within 15 minutes.
 - Mentions a ride booked in the last 2 hours before starting another.
 
+**Personal, but only as suggestions**
+
+- Greets the parent by the name the family entered.
+- Within a day of a ride, offers the way back, unless that ride already ended at home.
+- Asks whether to take the usual vehicle again.
+- Reads the family's note ("bad knees, no autos") and stops suggesting that vehicle.
+
 **Family admin (demo sign-in only)**
 
 - One family account adds its parents: name, relation, phone numbers (more than one), language,
@@ -74,9 +81,36 @@ clear yes. Code also checks cancels, fares and places, and stops a turn after 6 
 
 ## How it works
 
-    speech -> Saaras -> code checks -> Sarvam 105B + tools -> Mayura -> Bulbul -> speech
-                             |                  |
-                          booking      memory (SQLite) and map search
+On a phone call there are two agents with separate jobs. Sarvam's voice agent does the talking.
+Our code does the deciding.
+
+```mermaid
+flowchart TD
+    P([Parent calls and speaks in their own language])
+    subgraph S[Sarvam cloud]
+        A[Voice agent: turns speech into text and speaks replies]
+    end
+    subgraph O[Our code, reached through a tunnel]
+        H[hear tool in phone_api.py]
+        U[Sarvam 105B: what did they mean?]
+        C{Code: a clear yes to the read-back?}
+        B[Code books the mock ride and notes it for the family]
+        G[Sarvam 105B with tools: find places, record the trip, read it back]
+        T[Mayura: translate the reply]
+        M[(Memory: home, places, past rides, family notes)]
+    end
+    P <--> A
+    A -- what they said, and the caller's number --> H
+    H --> U --> C
+    C -- yes --> B --> T
+    C -- no --> G --> T
+    M <--> G
+    T -- words to speak --> A
+```
+
+The web app needs no voice agent. It uses the same harness:
+
+    microphone -> Saaras -> harness -> Mayura -> Bulbul -> speaker
 
 ## Run
 
@@ -103,9 +137,7 @@ Tests (no API calls):
 ## Real phone calls (in progress)
 
 A parent can ring a real number. A Sarvam voice agent hears them and speaks, and `phone_api.py`
-runs each turn through the same harness as the web app:
-
-    phone -> Sarvam number -> Sarvam agent -> hear tool -> phone_api.py -> harness -> spoken reply
+runs each turn through the same harness as the web app (see the diagram above).
 
 The caller's number loads their language, home, places and nicknames. Setup, what has been tested
 and what is still unreliable are in [SARVAM_AGENT.md](SARVAM_AGENT.md). Bookings have been
