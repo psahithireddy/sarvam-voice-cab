@@ -8,6 +8,8 @@ The app works out the place, reads the trip back, and books only after a clear y
 
 **This is a prototype. Rides, drivers and fares are mock. No cab is ever booked.**
 
+**Demo video:** https://youtu.be/54wJ_rwAWv4 (the web app in Telugu, recorded without sound)
+
 ## Features
 
 **Conversation**
