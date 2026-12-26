@@ -198,6 +198,9 @@ class Agent:
         home = lambda m: bool(m) and norm(m.get("query")) in ("home", "my home")
         new_place = any(meaning.get(k) and not home(meaning[k]) for k in ("drop", "pickup"))
         cancel = meaning.get("cancel") or any(word in norm(said) for word in CANCEL_WORDS)
+        wants = any(meaning.get(k) for k in ("drop", "pickup", "riders", "vehicle"))
+        if meaning.get("stop") and not (cancel or wants or answer == "yes"):
+            return self.goodbye()
         if pending or cancel:
             changed = bool(meaning.get("drop") or meaning.get("pickup")
                            or (meaning.get("riders") and int(meaning["riders"]) != d["riders"])
@@ -269,6 +272,13 @@ class Agent:
         self.d = self.fresh(self.d["history"])  # the call goes on; the next trip is a new one
         self.done = True
         return reply
+
+    def goodbye(self):
+        """They are done. Nothing is booked, and the next call starts fresh."""
+        self.store.run("DELETE FROM drafts WHERE id=?", self.d["id"])
+        self.d = self.fresh(self.d["history"])
+        self.done = True
+        return "Sure. Call us again for anything. Bye."
 
     def cancel(self):
         if self.d["slots"]:

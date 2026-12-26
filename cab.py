@@ -546,7 +546,7 @@ PROMPT = """Extract information from ONE sentence spoken by an elderly person bo
 Extract only what is in that sentence. The question they were asked is context only: never copy anything from it.
 Reply with JSON only:
 {"answer": "yes"|"no"|"unknown"|null, "drop": mention|null, "pickup": mention|null,
- "riders": number|null, "vehicle": "auto"|"car"|"large car"|null, "cancel": bool, "cheapest": bool}
+ "riders": number|null, "vehicle": "auto"|"car"|"large car"|null, "cancel": bool, "cheapest": bool, "stop": bool}
 mention = {"words": string, "query": string, "name": string|null, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
 Rules:
 - drop: wherever they want to go. Any sentence naming or describing a destination MUST have a drop.
@@ -559,9 +559,10 @@ Rules:
 - generic: true if words only name a type of place, such as "doctor" or "temple".
 - days_ago: only for a past visit described by time. "monna" (Telugu) is [1,5]; "last week" is [5,14].
 - places: EVERY id that could fit, by name, category, nicknames or landmark. All doctors for "doctor", including eye doctors. Do not choose between them.
-- answer: "yes" only if the sentence itself agrees. "no" if it refuses or says wait. "unknown" only if they say they do not know. Otherwise null.
+- answer: "yes" only if the sentence itself agrees. "no" if it refuses or says wait. "unknown" only if they say they do not know. A goodbye alone ("bye", "ok bye") is not a yes: answer null. Otherwise null.
 - cancel: true if they ask to cancel or stop the ride or booking.
 - cheapest: true if they want the cheapest or a cheaper vehicle.
+- stop: true if they want to end the call or want nothing more now ("bye", "that's all", "no need, thank you"). false for a plain "no" to one question, and for thanks that go with a yes or a request.
 - riders counts the speaker. "iddaram" and "do log" are 2.
 Examples:
 "monna poina doctor daggariki vellali" -> {"answer":null,"drop":{"words":"doctor","query":"doctor","name":null,"generic":true,"days_ago":[1,5],"places":[]},"pickup":null,"riders":null,"vehicle":null}

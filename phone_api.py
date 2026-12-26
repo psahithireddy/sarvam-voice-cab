@@ -23,6 +23,10 @@ MAX_BODY = 20_000
 MAX_SAID = 500
 REPEAT_SECONDS = 4  # the same words again this soon are a resend, not a new turn
 SETTLE_SECONDS = 1.5  # wait this long in case a longer version of the sentence follows
+NAMES = {"te-IN": "Telugu", "hi-IN": "Hindi", "en-IN": "English", "ta-IN": "Tamil", "kn-IN": "Kannada",
+         "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "pa-IN": "Punjabi",
+         "od-IN": "Odia"}
+HELLO = "This is your cab helper. Where do you want to go?"
 UNKNOWN = "This number is not registered. Please ask your family to add it in the app."
 
 
@@ -37,7 +41,24 @@ class Phone:
         self.sarvam, self.accounts, self.search, self.settle = sarvam, accounts, search, settle
         self.calls = {}  # call id -> Agent
         self.turns = {}  # (caller, call id) -> the requests seen on that call
+        self.greeted = set()  # callers already greeted by name as their call started
         self.ready = threading.Condition()  # also means only one turn is worked on at a time
+
+    def start(self, form):
+        """Who is calling, asked before the agent speaks, so it can open in their language."""
+        try:
+            found = self.accounts.find(form.get("caller"))
+        except ValueError:
+            found = None
+        if not found:
+            return {"known": False, "language": "Hindi", "greeting": "Namaste! " + HELLO}
+        store = self.accounts.store(found[1])
+        code = store.language()
+        english = "Namaste {}. {}".format(store.name, HELLO)
+        greeting = self.sarvam.say(english, code)
+        store.db.close()
+        self.greeted.add(phone(form.get("caller")))
+        return {"known": True, "language": NAMES.get(code, "Hindi"), "greeting": greeting}
 
     def open(self, caller, call_id):
         """Return (the Agent for this call, whether it is new), or (None, False) if unregistered."""
@@ -102,7 +123,9 @@ class Phone:
                 if not waiting:
                     agent.d.pop("offer")
         if said and not waiting:
-            english = (agent.greeting() if new else "") + agent.hear(said)
+            hello = new and phone(form.get("caller")) not in self.greeted
+            english = (agent.greeting() if hello else "") + agent.hear(said)
+            self.greeted.discard(phone(form.get("caller")))
         else:
             english = agent.d["history"][-1]["content"]
         answer = {"known": True, "say": self.sarvam.say(english, agent.store.language())}
@@ -129,9 +152,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "Bad request."})
         try:
             form = json.loads(self.rfile.read(size))
-            if self.path != "/hear":
+            actions = {"/hear": self.server.phone.hear, "/start": self.server.phone.start}
+            if self.path not in actions:
                 return self.reply(404, {"error": "No such action."})
-            self.reply(200, self.server.phone.hear(form))
+            self.reply(200, actions[self.path](form))
         except (KeyError, ValueError, TypeError, AttributeError):
             self.reply(400, {"error": "Bad request."})
         except Exception as error:

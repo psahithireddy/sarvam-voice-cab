@@ -369,6 +369,14 @@ class PhoneLine(unittest.TestCase):
         again = {"caller": "+919000000001", "call_id": "c2"}
         self.assertIn("already have a ride", line.hear(dict(again, said="hello"))["say"])
 
+    def test_the_call_opens_in_the_callers_language_and_greets_once(self):
+        line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
+        opening = line.start(call)
+        self.assertEqual((opening["language"], opening["greeting"][:25]), ("Telugu", "[te-IN] Namaste Amma. Thi"))
+        self.model.moves = ["Where to?"]
+        self.assertEqual(line.hear(dict(call, said="hello"))["say"], "[te-IN] Where to?")
+        self.assertFalse(line.start({"caller": "+919999999999"})["known"])
+
     def test_a_resent_sentence_is_not_a_second_turn(self):
         line, call = self.line(), {"caller": "+919000000001", "call_id": "c1", "said": "hello"}
         self.model.moves = ["Where to?"]
@@ -577,6 +585,17 @@ class Harness(Rules.__bases__[0]):
         self.model.meaning, self.model.moves = {"answer": "yes"}, ["Where do you want to go?"]
         agent.hear("yes")
         self.assertNotIn("drop", agent.d["slots"])
+
+    def test_wanting_to_stop_says_goodbye_and_books_nothing(self):
+        agent, _ = self.to_read_back()
+        self.model.meaning = {"answer": "no", "stop": True}
+        self.assertIn("Bye", agent.hear("no need, thank you"))
+        self.assertEqual((self.count("bookings"), self.count("drafts")), (0, 0))
+
+    def test_thanks_with_a_yes_still_books(self):
+        agent, _ = self.to_read_back()
+        self.model.meaning = {"answer": "yes", "stop": True}
+        self.assertIn("Your ride is booked", agent.hear("yes, thank you"))
 
     def test_car_as_speech_to_text_writes_it_in_telugu(self):
         self.assertEqual(vehicle_said("\u0c15\u0c3e\u0c30\u0c4d."), "car")
