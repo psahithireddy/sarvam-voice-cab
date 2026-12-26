@@ -153,6 +153,7 @@ class Store:
         self.places = {}  # this profile's bookings and live map searches
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.on_message = None  # set to tell the family at once
+        self.name = self.notes = ""  # what the family wrote about this parent
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS profile(language TEXT);
             CREATE TABLE IF NOT EXISTS places(id TEXT PRIMARY KEY, body TEXT);
@@ -161,6 +162,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, body TEXT, updated TEXT);
             CREATE TABLE IF NOT EXISTS bookings(draft_id TEXT UNIQUE, details TEXT, created TEXT);
             CREATE TABLE IF NOT EXISTS messages(body TEXT, created TEXT);
+            CREATE TABLE IF NOT EXISTS rides(draft_id TEXT UNIQUE, src TEXT, dst TEXT, riders INTEGER,
+                                             vehicle TEXT, created TEXT);
         """)
         self.db.commit()
         for (body,) in self.run("SELECT body FROM places"):
@@ -320,7 +323,9 @@ class Call:
             return "Your ride is not cancelled. It is still booked."
         if answer != "yes":
             return "Do you want to cancel the ride? Please say yes or no."
-        self.store.run("DELETE FROM bookings WHERE draft_id=?", d.pop("cancelling"))
+        ride = d.pop("cancelling")
+        self.store.run("DELETE FROM bookings WHERE draft_id=?", ride)
+        self.store.run("DELETE FROM rides WHERE draft_id=?", ride)
         self.store.run("DELETE FROM trips WHERE rowid=(SELECT MAX(rowid) FROM trips)")
         self.store.message("Cancelled the ride.")
         self.done = True
@@ -524,6 +529,8 @@ class Call:
         if not self.store.run("SELECT 1 FROM bookings WHERE draft_id=?", d["id"]):
             self.store.run("INSERT INTO bookings VALUES(?,?,?)", d["id"], details, str(dt.datetime.now()))
             self.store.run("INSERT INTO trips VALUES(?,?)", drop["id"], str(dt.date.today()))
+            self.store.run("INSERT INTO rides VALUES(?,?,?,?,?,?)", d["id"], pickup["id"], drop["id"],
+                           d["riders"], d["vehicle"], str(dt.datetime.now()))
             self.store.message("Ride booked. " + details)
             for slot in d["slots"].values():
                 if slot["id"] in d["found"]:  # a new place the parent confirmed
@@ -626,6 +633,17 @@ class Sarvam:
         except ValueError:
             return {}
         return grounded(meaning, said)
+
+    def avoid(self, notes):
+        """Which vehicles the family's note about this parent rules out."""
+        text = self.chat(
+            "A family wrote a note about an elderly person who books cabs. Vehicle types: "
+            "bike (two-wheeler, pillion seat), auto (open three-wheeler), car, large car (a tall van-like car with a high step). "
+            "List only the types the note clearly makes unsuitable. Reply with a JSON list only, like "
+            '["auto"] or [].', "Note: " + notes)
+        found = re.search(r"\[.*?\]", text, re.S)
+        named = [str(v).lower() for v in json.loads(found.group(0))] if found else []
+        return [v for v in VEHICLES if v.lower() in named]
 
     def say(self, english, language):
         """Translate a reply. Falls back to English if a number goes missing."""

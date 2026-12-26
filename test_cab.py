@@ -321,7 +321,7 @@ class Families(unittest.TestCase):
             self.assertEqual(post("/start")[0], 400)
             self.assertEqual(post("/call", {"number": "9000000009"})[0], 404)
             self.assertEqual(post("/call", {"number": "9000000001"})[1]["name"], "Amma")
-            self.assertEqual(post("/start")[1]["reply"], "Where do you want to go?")
+            self.assertEqual(post("/start")[1]["reply"], "Namaste Amma. Where do you want to go?")
             self.assertIn("Called from", post("/family")[1]["events"][0]["body"])
         finally:
             server.shutdown()
@@ -353,7 +353,7 @@ class PhoneLine(unittest.TestCase):
     def test_a_whole_call_runs_through_the_harness(self):
         line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
         self.model.moves = [[("set_trip", {"pickup_id": "home"})], "Where to?"]
-        self.assertEqual(line.hear(dict(call, said="hello"))["say"], "[te-IN] Where to?")
+        self.assertEqual(line.hear(dict(call, said="hello"))["say"], "[te-IN] Namaste Amma. Where to?")
         self.assertIn("Test Area", self.model.seen[0][0]["content"])  # home reaches the model
         self.model.moves = [[("find_place", {"query": "Test Clinic", "words": "clinic", "name": "Test"})],
                             "Shall we go to Test Clinic?"]
@@ -414,11 +414,68 @@ class PhoneLine(unittest.TestCase):
             server.server_close()
 
 
+class Remembered(unittest.TestCase):
+    """What is known about a person is suggested, never booked without their yes."""
+
+    def setUp(self):
+        Rules.setUp(self)
+        self.model = Scripted()
+
+    def rode(self, src="home", dst="city", vehicle="car"):
+        self.store.run("INSERT INTO rides VALUES(?,?,?,?,?,?)", str(time.monotonic()), src, dst, 2, vehicle,
+                       str(dt.datetime.now()))
+
+    def agent(self):
+        agent = Agent(self.model, self.store, None)
+        return agent, agent.start()
+
+    def test_the_way_back_is_offered_and_still_needs_a_yes(self):
+        self.rode()
+        agent, opening = self.agent()
+        self.assertIn("ride back from City Hospital, in Test Area to your home", opening)
+        self.model.meaning = {"answer": "yes"}
+        reply = agent.hear("yes")
+        self.assertIn("Vehicle: car", reply)
+        self.assertIn("Should I book it?", reply)
+        self.assertEqual(Rules.count(self, "bookings"), 0)
+        self.assertIn("Your ride is booked", agent.hear("yes"))
+
+    def test_no_way_back_is_offered_after_going_home(self):
+        self.rode("city", "home")
+        self.assertEqual(self.agent()[1], "Where do you want to go?")
+
+    def test_the_usual_vehicle_is_asked_about_not_assumed(self):
+        self.rode("city", "home")
+        agent, _ = self.agent()
+        agent.set_trip(drop_id="rao", pickup_id="home")
+        self.model.meaning = {"riders": 2}
+        self.assertIn("Last time you took a car", agent.hear("two"))
+        self.assertIsNone(agent.d["vehicle"])
+        self.model.meaning = {"answer": "yes"}
+        self.assertIn("Should I book it?", agent.hear("yes"))
+        self.assertEqual(agent.d["vehicle"], "car")
+
+    def test_the_family_note_keeps_a_vehicle_out_of_suggestions(self):
+        self.store.notes, self.model.ruled_out = "bad knees, no autos", ["auto"]
+        self.rode("city", "home", "auto")
+        agent, _ = self.agent()
+        agent.set_trip(drop_id="rao", pickup_id="home", riders=2)
+        self.assertNotIn("auto", agent.next_step())
+        self.model.meaning = {"cheapest": True}
+        self.assertIn("Vehicle: car", agent.hear("the cheapest"))
+        self.model.meaning = {"vehicle": "auto"}
+        self.assertIn("advises against auto", agent.hear("auto only"))  # their own choice stands
+
+
 class Scripted:
     """Stands in for Sarvam: the model's moves are written out in the test."""
 
     def __init__(self):
         self.moves, self.meaning, self.seen = [], {}, []
+        self.ruled_out = []
+
+    def avoid(self, notes):
+        return self.ruled_out
 
     def step(self, messages, tools):
         self.seen.append(list(messages))

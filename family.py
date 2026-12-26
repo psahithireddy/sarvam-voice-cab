@@ -87,7 +87,10 @@ class Accounts:
 
     def store(self, pid):
         """One parent's memory: places, trips, nicknames and bookings."""
-        return Store(self.folder / "parent-{}.db".format(int(pid)))
+        store = Store(self.folder / "parent-{}.db".format(int(pid)))
+        for name, notes in self.run("SELECT name, notes FROM parents WHERE pid=?", int(pid)):
+            store.name, store.notes = name, notes or ""
+        return store
 
     def owns(self, family, pid):
         if not self.run("SELECT 1 FROM parents WHERE pid=? AND family=?", pid, family):

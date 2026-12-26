@@ -8,6 +8,7 @@ import datetime as dt
 import json
 import re
 import uuid
+from collections import Counter
 
 from cab import (CANCEL_WORDS, DRAFT_MINUTES, MAX_MISSES, VEHICLES, Call, fare, label, norm,
                  resolve, search_google, search_map, vehicle_said)
@@ -39,6 +40,8 @@ Use the tools. Never invent a place, fare, distance or time: use only tool resul
 - They may correct earlier answers, ask side questions or change their mind. Answer, then continue.
 - If you are unsure what they meant, ask. Do not guess.
 - "monna" (Telugu) means 1 to 5 days ago.
+- Family notes describe this person: respect them in what you suggest.
+- The usual vehicle is only a suggestion: ask, and record it only when they agree.
 """
 
 
@@ -69,6 +72,8 @@ class Agent:
     def __init__(self, sarvam, store, search=search_map):
         self.sarvam, self.store, self.search = sarvam, store, search
         self.done = False
+        self.avoided = set()  # vehicles the family's note rules out of suggestions
+        self.must_tell = False  # the opening has news they must hear before anything else
         self.d = self.fresh([])
 
     def fresh(self, history):
@@ -82,21 +87,74 @@ class Agent:
         return call
 
     def start(self):
+        self.read_notes()
         limit = str(dt.datetime.now() - dt.timedelta(minutes=DRAFT_MINUTES))
         saved = self.store.run("SELECT body FROM drafts WHERE updated>? ORDER BY updated DESC", limit)
         cut = next((d for d in (json.loads(b) for (b,) in saved) if "history" in d), None)
         ride = self.helper().last_ride()
+        back = None if cut else self.way_back()
+        self.must_tell = bool(cut or ride)
         if cut:
             self.d = cut
             self.d["pending"] = None  # read it back again before booking
             self.store.places.update(cut["found"])
             opening = "Your last call was cut. Shall we continue your trip?"
-        elif ride:
-            opening = "You already have a ride. {} Do you need another one?".format(ride[1])
         else:
-            opening = FIRST_QUESTION
+            opening = "You already have a ride. {} ".format(ride[1]) if ride else ""
+            if back:
+                self.d["offer"] = back
+                opening += "Do you want a ride back from {} to {}, or to somewhere else?".format(
+                    label(self.store, back["src"]), label(self.store, back["dst"]))
+            else:
+                opening += "Do you need another one?" if ride else FIRST_QUESTION
+        opening = self.greeting() + opening
         self.d["history"].append({"role": "assistant", "content": opening})
         return opening
+
+    # --- what is remembered about this person: all of it is only suggested ---
+
+    def greeting(self):
+        return "Namaste {}. ".format(self.store.name) if self.store.name else ""
+
+    def read_notes(self):
+        if not self.store.notes:
+            return
+        try:
+            self.avoided = set(self.sarvam.avoid(self.store.notes))
+        except Exception as error:  # the call goes on; the model still sees the note
+            print("Could not read the family note:", type(error).__name__)
+
+    def way_back(self):
+        """The last day's ride reversed, unless it already ended at home."""
+        since = str(dt.datetime.now() - dt.timedelta(hours=24))
+        rows = self.store.run("SELECT src, dst, riders, vehicle FROM rides WHERE created>? "
+                              "ORDER BY created DESC LIMIT 1", since)
+        if not rows:
+            return None
+        src, dst, riders, vehicle = rows[0]
+        if dst == "home" or src not in self.store.places or dst not in self.store.places:
+            return None
+        return {"src": dst, "dst": src, "riders": riders, "vehicle": vehicle}
+
+    def vehicles(self, riders):
+        """Vehicles to offer, cheapest first. If the note rules out all that fit, offer all."""
+        fits = [v for v, spec in VEHICLES.items() if spec[0] >= riders]
+        return [v for v in fits if v not in self.avoided] or fits
+
+    def usual_vehicle(self):
+        """The one they took most in their last five rides, the latest winning a tie."""
+        rows = self.store.run("SELECT vehicle FROM rides ORDER BY created DESC LIMIT 5")
+        return Counter(v for (v,) in rows).most_common(1)[0][0] if rows else None
+
+    def suggest_vehicle(self):
+        """A question offering the usual vehicle, if the vehicle is all that is left to ask."""
+        state, usual = self.state(), self.usual_vehicle()
+        if state["still_needed"] != ["vehicle"] or self.d.get("declined") or usual in self.avoided \
+                or usual not in state.get("fares_rupees", {}):
+            return None
+        self.d["asked_vehicle"] = usual
+        return "Last time you took {} {}. It is Rs {}. Shall we take that again?".format(
+            "an" if usual == "auto" else "a", usual, state["fares_rupees"][usual])
 
     def hear(self, said):
         self.done, self.used = False, []  # used: this turn's tool calls and results
@@ -126,10 +184,15 @@ class Agent:
         last = d["history"][-1]["content"] if d["history"] else ""
         meaning = self.sarvam.understand(self.store, last, said)
         answer = meaning.get("answer")
+        offer, asked = d.pop("offer", None), d.pop("asked_vehicle", None)
+        if asked and answer == "yes" and not meaning.get("vehicle"):
+            meaning["vehicle"] = asked
+        elif asked and answer == "no":
+            d["declined"] = True
         if meaning.get("cheapest") and not vehicle_said(said):
             # Code knows the fares, so it picks. A change means it is read back before booking.
             riders = int(meaning.get("riders") or d["riders"] or 1)
-            fits = [v for v, spec in VEHICLES.items() if spec[0] >= riders]  # cheapest first
+            fits = self.vehicles(riders)
             if fits:
                 meaning["vehicle"] = fits[0]
         home = lambda m: bool(m) and norm(m.get("query")) in ("home", "my home")
@@ -147,6 +210,15 @@ class Agent:
                 return self.cancel()
             if pending == "book" and answer == "yes" and not changed and d["quoted"] == self.trip():
                 return self.book()
+
+        # A yes to going back. The read-back still needs its own yes.
+        if offer and answer == "yes" and not new_place and not said.rstrip().endswith("?"):
+            vehicle = meaning.get("vehicle") or offer["vehicle"]
+            if not meaning.get("vehicle") and vehicle in self.avoided:
+                vehicle = None
+            self.set_trip(drop_id=offer["dst"], pickup_id=offer["src"],
+                          riders=meaning.get("riders") or offer["riders"], vehicle=vehicle)
+            return self.next_step()
 
         # A yes or no to a place the code just asked about.
         asking = said.rstrip().endswith("?")
@@ -172,9 +244,12 @@ class Agent:
             asked_home = re.search(r"pick.*home", last, re.I)
             if home(meaning.get("pickup")) or (asked_home and answer == "yes" and not new_place):
                 facts["pickup_id"] = "home"
-            if facts and "error" not in self.set_trip(**facts) and not new_place \
-                    and not self.state()["still_needed"]:
-                return self.read_back()
+            if facts and "error" not in self.set_trip(**facts) and not new_place:
+                if not self.state()["still_needed"]:
+                    return self.read_back()
+                suggestion = self.suggest_vehicle()
+                if suggestion:
+                    return suggestion
         return self.think(said)
 
     def trip(self):
@@ -208,8 +283,10 @@ class Agent:
                  "km_from_home": round(self.store.distance("home", i)), "past_visits": self.store.visits(i),
                  "nicknames": self.store.nicknames(i)} for i in ids]
         ride = self.helper().last_ride()
-        return "Today: {}\nHome address: {}\nPlaces: {}\nTrip so far: {}\nBooked ride: {}".format(
-            dt.date.today(), places["home"]["landmark"], json.dumps(rows, ensure_ascii=False),
+        return ("Today: {}\nName: {}\nFamily notes: {}\nUsual vehicle: {}\nHome address: {}\nPlaces: {}\n"
+                "Trip so far: {}\nBooked ride: {}").format(
+            dt.date.today(), self.store.name or "unknown", self.store.notes or "none",
+            self.usual_vehicle() or "none yet", places["home"]["landmark"], json.dumps(rows, ensure_ascii=False),
             json.dumps(self.state(), ensure_ascii=False), ride[1] if ride else "none")
 
     def state(self):
@@ -220,7 +297,7 @@ class Agent:
         if "drop" in slots:
             start = slots.get("pickup", {}).get("id", "home")
             state["fares_rupees"] = {v: fare(self.store, v, start, slots["drop"]["id"])
-                                     for v, spec in VEHICLES.items() if spec[0] >= (d["riders"] or 1)}
+                                     for v in self.vehicles(d["riders"] or 1)}
         state["still_needed"] = [k for k in ("destination", "people", "pickup", "vehicle") if not state[k]]
         return state
 
@@ -230,6 +307,9 @@ class Agent:
         if not need:
             return self.read_back()
         if need[0] == "vehicle":
+            suggestion = self.suggest_vehicle()
+            if suggestion:
+                return suggestion
             fares = self.state()["fares_rupees"]
             return "Which vehicle do you want? {}.".format(
                 ", ".join("{} Rs {}".format(v, f) for v, f in fares.items()))
@@ -365,7 +445,8 @@ class Agent:
         d = self.d
         pickup, drop, riders, vehicle = self.trip()
         d["pending"], d["quoted"] = "book", self.trip()
-        return ("Your pickup is {}. Your destination is {}. Passengers: {}. Vehicle: {}. "
+        note = "Your family's note advises against {}. ".format(vehicle) if vehicle in self.avoided else ""
+        return note + ("Your pickup is {}. Your destination is {}. Passengers: {}. Vehicle: {}. "
                 "Fare: Rs {}. Should I book it?").format(
             label(self.store, pickup), label(self.store, drop), riders, vehicle,
             fare(self.store, vehicle, pickup, drop))
