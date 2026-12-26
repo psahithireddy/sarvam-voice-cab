@@ -238,6 +238,10 @@ def resolve(store, mention):
         word = " {} ".format(norm(mention.get("words")))
         cands += [i for i in store.known()
                   if i not in cands and word in " {} ".format(store.places[i]["category"])]
+    if not cands and not mention.get("generic"):
+        # A saved place asked for by its full name. One word ("hospital") is not enough to pick.
+        full = [s for s in (mention.get("words"), mention.get("query")) if s and len(norm(s).split()) > 1]
+        cands = [p for p in store.known() if p != "home" and any(has_name(store, p, s) for s in full)]
     days = mention.get("days_ago")
     if days:
         cands = [p for p in cands if store.visits(p, days)] or cands
@@ -575,14 +579,18 @@ Places:
 
 # The model once read "కారు" (car) as auto, so plain vehicle words are checked in code.
 VEHICLE_WORDS = {"auto": ("auto", "ఆటో", "ऑटो"), "car": ("car", "కారు", "కార్", "कार")}
+# Matched as whole words only: in several scripts "car" also begins words such as "work".
+OTHER_VEHICLES = {"auto": ("ஆட்டோ", "ಆಟೋ", "ഓട്ടോ", "অটো", "ઓટો", "ਆਟੋ", "ଅଟୋ"),
+                  "car": ("கார்", "ಕಾರ್", "കാർ", "কার", "গাড়ি", "કાર", "ਕਾਰ", "କାର୍", "गाडी")}
 LARGE_WORDS = ("large", "big", "పెద్ద", "बड़ी")
 
 
 def vehicle_said(said):
     """The one vehicle named in the sentence, or None if none or both are named."""
-    words = norm(said).split()
+    words = [w.strip(".,!?\u0964") for w in norm(said).split()]
     found = [kind for kind, names in VEHICLE_WORDS.items()
-             if any(w == n or (not n.isascii() and w.startswith(n)) for w in words for n in names)]
+             if any(w == n or (not n.isascii() and w.startswith(n)) for w in words for n in names)
+             or any(norm(n) in words for n in OTHER_VEHICLES[kind])]
     if len(found) != 1:
         return None
     return "large car" if found == ["car"] and any(w in LARGE_WORDS for w in words) else found[0]

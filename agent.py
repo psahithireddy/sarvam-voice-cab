@@ -401,7 +401,7 @@ class Agent:
             return self.set_trip(**{slot + "_id": "home"})
         said_so = bool(norm(words)) and norm(words) in norm(said)
         mention["words"] = words if said_so else None  # only their own words become a nickname
-        kind, result = resolve(self.store, dict(mention, words=words or query))
+        kind, result = resolve(self.store, dict(mention, words=words or query, query=query))
         if kind in ("sure", "likely"):
             self.helper().fill(slot, result, mention)
             return {"certainty": "sure", "recorded": self.state()}

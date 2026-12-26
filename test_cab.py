@@ -600,6 +600,17 @@ class Harness(Rules.__bases__[0]):
     def test_car_as_speech_to_text_writes_it_in_telugu(self):
         self.assertEqual(vehicle_said("\u0c15\u0c3e\u0c30\u0c4d."), "car")
 
+    def test_a_saved_place_is_found_by_its_full_name(self):
+        agent = self.agent()
+        agent.start()
+        agent.used = []
+        self.assertEqual(agent.find_place("City Hospital", "City Hospital", "City Hospital")["certainty"], "sure")
+
+    def test_car_in_other_scripts_but_not_words_that_start_like_it(self):
+        for said in ("\u0b95\u0bbe\u0bb0\u0bcd.", "\u0a95\u0abe\u0ab0", "\u0995\u09be\u09b0"):
+            self.assertEqual(vehicle_said(said), "car")
+        self.assertIsNone(vehicle_said("\u0b15\u0b3e\u0b30\u0b4d\u0b2f\u0b4d\u0b5f"))
+
     def test_the_model_cannot_claim_a_booking_or_invent_a_fare(self):
         agent = self.agent()
         agent.start()
