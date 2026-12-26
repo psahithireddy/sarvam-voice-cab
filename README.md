@@ -75,6 +75,7 @@ The app works out the place, reads the trip back, and books only after a clear y
 | Understanding what was said | Sarvam 105B (`sarvam-105b-conversations`) |
 | Translating replies | Mayura v1 |
 | Text to speech | Bulbul v3 |
+| Real phone calls | Sarvam Voice Agents (answers the call, hears and speaks, calls our tools) |
 
 The language model has no tool that books. Only the code books, after its own read-back gets a
 clear yes. Code also checks cancels, fares and places, and stops a turn after 6 model calls.
@@ -136,7 +137,8 @@ Tests (no API calls):
 
 ## Real phone calls (in progress)
 
-A parent can ring a real number. A Sarvam voice agent hears them and speaks, and `phone_api.py`
+A parent can ring a real number. As the call starts, the Sarvam voice agent asks `/start` for a
+greeting in the caller's language, picked by their number. It then hears them and speaks, and `phone_api.py`
 runs each turn through the same harness as the web app (see the diagram above).
 
 The caller's number loads their language, home, places and nicknames. Setup, what has been tested
