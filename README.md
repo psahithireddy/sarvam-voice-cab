@@ -8,6 +8,9 @@ The app works out the place, reads the trip back, and books only after a clear y
 
 **This is a prototype. Rides, drivers and fares are mock. No cab is ever booked.**
 
+**Try it live:** https://sarvam-voice-cab.onrender.com/ (mock rides; the first load can take a minute).
+Create your own test account with made-up details; the free host forgets them after it sleeps.
+
 **Demo video:** https://youtu.be/54wJ_rwAWv4 (the web app in Telugu, recorded without sound)
 
 ## Features
