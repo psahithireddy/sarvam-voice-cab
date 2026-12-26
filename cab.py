@@ -573,7 +573,7 @@ Places:
 
 
 # The model once read "కారు" (car) as auto, so plain vehicle words are checked in code.
-VEHICLE_WORDS = {"auto": ("auto", "ఆటో", "ऑटो"), "car": ("car", "కారు", "कार")}
+VEHICLE_WORDS = {"auto": ("auto", "ఆటో", "ऑटो"), "car": ("car", "కారు", "కార్", "कार")}
 LARGE_WORDS = ("large", "big", "పెద్ద", "बड़ी")
 
 

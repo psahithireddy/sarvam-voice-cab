@@ -61,6 +61,9 @@
   .row { display: flex; gap: .6rem; margin-top: .7rem; }
   .row button { flex: 1; font-size: 1.05rem; }
   #status { margin: .4rem 0; min-height: 1.8rem; text-align: center; color: var(--soft); }
+  /* keep messages on screen: the forms are longer than the window */
+  #status:not(:empty) { position: sticky; bottom: .5rem; padding: .6rem; border-radius: .6rem;
+    background: #1f1e1a; color: #fff; }
   footer { font-size: .8rem; color: var(--soft); text-align: center; padding: .5rem 0 1rem; }
 </style>
 <div class="page">

@@ -220,6 +220,12 @@ class Agent:
                           riders=meaning.get("riders") or offer["riders"], vehicle=vehicle)
             return self.next_step()
 
+        # An older suggestion is dropped, so a "yes" to another question cannot confirm it.
+        if d["guess"]:
+            name = self.store.places[d["guess"]["queue"][0]]["name"]
+            if norm(" ".join(name.split()[:2])) not in norm(last):
+                d["guess"] = None
+
         # A yes or no to a place the code just asked about.
         asking = said.rstrip().endswith("?")
         if d["guess"] and not new_place and not asking and answer in ("yes", "no"):

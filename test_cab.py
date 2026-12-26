@@ -569,6 +569,18 @@ class Harness(Rules.__bases__[0]):
                                              "generic": True})], words]
         self.assertEqual(agent.hear("my knees hurt, which hospital?"), words)
 
+    def test_a_later_yes_does_not_confirm_an_old_suggestion(self):
+        agent = self.agent()
+        agent.start()
+        agent.d["guess"] = {"slot": "drop", "queue": ["city"], "mention": {}}
+        agent.d["history"].append({"role": "assistant", "content": "Should we pick you up from your home?"})
+        self.model.meaning, self.model.moves = {"answer": "yes"}, ["Where do you want to go?"]
+        agent.hear("yes")
+        self.assertNotIn("drop", agent.d["slots"])
+
+    def test_car_as_speech_to_text_writes_it_in_telugu(self):
+        self.assertEqual(vehicle_said("\u0c15\u0c3e\u0c30\u0c4d."), "car")
+
     def test_the_model_cannot_claim_a_booking_or_invent_a_fare(self):
         agent = self.agent()
         agent.start()
