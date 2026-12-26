@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -47,15 +48,16 @@ def osm(query, **extra):
     request = urllib.request.Request(
         "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(params),
         headers={"User-Agent": "cab-voice-hackathon-demo"})
-    wait = 1.1 - (time.monotonic() - osm.last)  # the free service allows one request a second
-    if wait > 0:
-        time.sleep(wait)
-    osm.last = time.monotonic()
+    with osm.lock:  # the free service allows one request a second
+        wait = 1.1 - (time.monotonic() - osm.last)
+        if wait > 0:
+            time.sleep(wait)
+        osm.last = time.monotonic()
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.load(response)
 
 
-osm.last = 0.0
+osm.last, osm.lock = 0.0, threading.Lock()
 
 
 def as_place(row):

@@ -13,7 +13,7 @@ from cab import Call, Store, rank, vehicle_said
 from family import Accounts, looser, phone
 from phone_api import Phone
 from phone_api import serve as serve_phone
-from voice import Session, serve
+from voice import Allowance, Session, serve
 
 
 def said(answer=None, **kw):
@@ -623,6 +623,29 @@ class Harness(Rules.__bases__[0]):
         for wrong in ("+91900000000", "+91900000000123"):
             with self.assertRaises(ValueError):
                 phone(wrong)
+
+    def test_a_public_server_limits_use_and_checks_the_host(self):
+        allowance = Allowance(3, 2)
+        self.assertEqual([allowance.take("a") for _ in range(3)], [True, True, False])
+        self.assertEqual([allowance.take("b"), allowance.take("c")], [True, False])
+
+        server = serve(None, None, 0, "cab.example.test", allowance)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def status(host):
+            url = "http://127.0.0.1:%d/" % server.server_address[1]
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"Host": host}), timeout=5) as r:
+                    return r.status
+            except urllib.error.HTTPError as error:
+                return error.code
+
+        try:
+            self.assertEqual(status("cab.example.test"), 200)
+            self.assertEqual(status("evil.example.test"), 404)
+        finally:
+            server.shutdown()
+            server.server_close()
 
     def test_the_model_cannot_claim_a_booking_or_invent_a_fare(self):
         agent = self.agent()

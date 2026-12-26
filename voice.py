@@ -1,12 +1,18 @@
-"""Tap-to-talk web page for the booking flow. Runs on this machine only.
+"""Tap-to-talk web page for the booking flow.
 
     python3 voice.py      then open http://localhost:8000
+
+It answers this machine only, unless a public host name is set (Render sets
+RENDER_EXTERNAL_HOSTNAME; elsewhere use CAB_PUBLIC_HOST). Then it listens for the
+internet, marks the sign-in cookie HTTPS-only and caps how much Sarvam is used a day.
 """
+import datetime as dt
 import json
 import os
 import secrets
+import threading
 from http.cookies import SimpleCookie
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from agent import Agent
@@ -89,13 +95,34 @@ class Session:
         return self.reply(heard, self.question)
 
 
+class Allowance:
+    """How many spoken turns a day, in all and per family. Each one costs Sarvam credits."""
+
+    def __init__(self, total, family):
+        self.total, self.family, self.day, self.used = total, family, None, {}
+        self.lock = threading.Lock()
+
+    def take(self, family):
+        with self.lock:
+            if self.day != dt.date.today():
+                self.day, self.used = dt.date.today(), {}
+            if sum(self.used.values()) >= self.total or self.used.get(family, 0) >= self.family:
+                return False
+            self.used[family] = self.used.get(family, 0) + 1
+            return True
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 60  # drop a connection that stops sending
+
     def send(self, status, body, kind="application/json", cookie=None):
         self.send_response(status)
         self.send_header("Content-Type", kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         if cookie is not None:
             age = "" if cookie else "; Max-Age=0"
+            if self.server.public:
+                age += "; Secure"
             self.send_header("Set-Cookie", "cab={}; HttpOnly; SameSite=Strict; Path=/{}".format(cookie, age))
         self.end_headers()
         self.wfile.write(body)
@@ -103,28 +130,31 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, status, data, cookie=None):
         self.send(status, json.dumps(data).encode(), cookie=cookie)
 
-    def local(self):
+    def known_host(self):
+        """Only our own names, so another site's name cannot be pointed at this server."""
         port = self.server.server_address[1]
-        return self.headers.get("Host") in ("localhost:%d" % port, "127.0.0.1:%d" % port)
+        names = ("localhost:%d" % port, "127.0.0.1:%d" % port, self.server.public)
+        return self.headers.get("Host") in [n for n in names if n]
 
     def token(self):
         found = SimpleCookie(self.headers.get("Cookie", "")).get("cab")
         return found.value if found else None
 
     def do_GET(self):
-        if self.path != "/" or not self.local():
+        if self.path != "/" or not self.known_host():
             return self.send(404, b"{}")
         self.send(200, (HERE / "voice.html").read_bytes(), "text/html")
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
         # The custom header stops other websites from posting to this server.
-        if not self.local() or self.headers.get("X-Cab") != "1" or size > MAX_AUDIO:
+        if not self.known_host() or self.headers.get("X-Cab") != "1" or not 0 <= size <= MAX_AUDIO:
             return self.send(403, b"{}")
         body = self.rfile.read(size)
         try:
             if self.path in ("/register", "/login"):
-                return self.sign_in(json.loads(body))
+                with self.server.lock:
+                    return self.sign_in(json.loads(body))
             if self.path == "/logout":
                 self.server.sessions.pop(self.token(), None)
                 return self.reply(200, {}, cookie="")
@@ -135,8 +165,15 @@ class Handler(BaseHTTPRequestHandler):
                 call = signed["call"]
                 if not call:
                     return self.reply(400, {"error": "Enter the caller's number first."})
-                return self.reply(200, call.start() if self.path == "/start" else call.turn(body))
-            self.manage(signed, json.loads(body or b"{}"))
+                if self.server.allowance and not self.server.allowance.take(signed["family"]):
+                    return self.reply(429, {"error": "Today's demo limit is used up. Please try again tomorrow."})
+                # Calls run side by side; turns within one call take their turn.
+                with signed["lock"]:
+                    data = call.start() if self.path == "/start" else call.turn(body)
+                return self.reply(200, data)
+            form = json.loads(body or b"{}")
+            with self.server.lock:
+                self.manage(signed, form)
         except ValueError as error:  # a message written to be shown
             self.reply(400, {"error": str(error)})
         except Exception as error:
@@ -171,7 +208,10 @@ class Handler(BaseHTTPRequestHandler):
         if not pid:
             return self.reply(404, {"error": "This number is not registered. Add it under Family."})
         store = accounts.store(pid)
-        store.on_message = lambda body: accounts.notify(family, pid, body)
+        def tell(body, lock=self.server.lock):
+            with lock:
+                accounts.notify(family, pid, body)
+        store.on_message = tell
         accounts.notify(family, pid, "Called from {}.".format(phone(number)))
         harness = os.environ.get("CAB_FLOW") != "steps"
         signed["call"] = Session(self.server.sarvam, store, harness=harness)
@@ -187,19 +227,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(401, {"error": "Wrong ID or password."})
         token = secrets.token_urlsafe(32)
         self.server.sessions.pop(self.token(), None)
-        self.server.sessions[token] = {"family": family, "call": None}
+        self.server.sessions[token] = {"family": family, "call": None, "lock": threading.Lock()}
         self.reply(200, accounts.overview(family), cookie=token)
 
 
-def serve(sarvam, accounts, port=PORT):
-    server = HTTPServer(("127.0.0.1", port), Handler)
+def serve(sarvam, accounts, port=PORT, public=None, allowance=None):
+    server = ThreadingHTTPServer(("0.0.0.0" if public else "127.0.0.1", port), Handler)
     server.sarvam, server.accounts, server.sessions = sarvam, accounts, {}
+    server.public, server.allowance, server.lock = public, allowance, threading.RLock()
     return server
 
 
 def main():
-    server = serve(Voice(), Accounts())
-    print("Open http://localhost:%d" % PORT)
+    public = os.environ.get("CAB_PUBLIC_HOST") or os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+    port = int(os.environ.get("PORT", PORT))
+    allowance = public and Allowance(int(os.environ.get("CAB_DAILY_TURNS", 200)),
+                                     int(os.environ.get("CAB_FAMILY_TURNS", 50)))
+    server = serve(Voice(), Accounts(), port, public, allowance)
+    print("Open " + ("https://" + public if public else "http://localhost:%d" % port))
     server.serve_forever()
 
 

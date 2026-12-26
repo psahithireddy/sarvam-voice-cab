@@ -135,6 +135,22 @@ Tests (no API calls):
 
     python3 -m unittest test_cab
 
+## Put it online (Render)
+
+Create a **Web Service** on [Render](https://render.com) from this repo, with:
+
+| Setting | Value |
+|---|---|
+| Build command | `pip install -r requirements.txt` |
+| Start command | `python -u voice.py` |
+| Environment | `SARVAM_API_KEY` (type it in Render, never commit it) |
+
+On a public host the app uses HTTPS-only sign-in cookies and allows 200 spoken turns a day,
+50 per family (`CAB_DAILY_TURNS`, `CAB_FAMILY_TURNS`).
+
+On Render's free plan the app sleeps after 15 minutes without visitors, takes about a minute
+to wake, and **forgets all accounts and parents** when it does. Use made-up details.
+
 ## Real phone calls (in progress)
 
 A parent can ring a real number. As the call starts, the Sarvam voice agent asks `/start` for a

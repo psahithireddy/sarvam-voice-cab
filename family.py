@@ -84,8 +84,8 @@ class Accounts:
         user = user.strip().lower()
         if not re.fullmatch(ID_PATTERN, user):
             raise ValueError("ID: 3 to 30 letters, numbers, - or _.")
-        if len(password) < 4:
-            raise ValueError("Password: at least 4 characters.")
+        if len(password) < 8:
+            raise ValueError("Password: at least 8 characters.")
         if self.run("SELECT 1 FROM users WHERE id=?", user):
             raise ValueError("That ID is taken.")
         salt = os.urandom(16)
