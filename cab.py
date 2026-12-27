@@ -552,7 +552,7 @@ PROMPT = """Extract information from ONE sentence spoken by an elderly person bo
 Extract only what is in that sentence. The question they were asked is context only: never copy anything from it.
 Reply with JSON only:
 {"answer": "yes"|"no"|"unknown"|null, "drop": mention|null, "pickup": mention|null,
- "riders": number|null, "vehicle": "auto"|"car"|"large car"|null, "cancel": bool, "cheapest": bool, "stop": bool}
+ "riders": number|null, "vehicle": "auto"|"car"|"large car"|null, "cancel": bool, "cheapest": bool, "stop": bool, "unclear": bool}
 mention = {"words": string, "query": string, "name": string|null, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
 Rules:
 - drop: wherever they want to go. Any sentence naming or describing a destination MUST have a drop.
@@ -569,6 +569,7 @@ Rules:
 - cancel: true if they ask to cancel or stop the ride or booking.
 - cheapest: true if they want the cheapest or a cheaper vehicle.
 - stop: true if they want to end the call or want nothing more now ("bye", "that's all", "no need, thank you"). false for a plain "no" to one question, and for thanks that go with a yes or a request.
+- unclear: true ONLY for noise, mumbling, filler ("mmm"), a bare "hello", or words with no meaning. A sentence that means something is never unclear, even with nothing to extract: a health problem ("my knees hurt", "నా మోకాళ్ళు నొప్పిగా ఉన్నాయి") is false, a question ("who is this?", "how much?") is false.
 - riders counts the speaker. "iddaram" and "do log" are 2.
 Examples:
 "monna poina doctor daggariki vellali" -> {"answer":null,"drop":{"words":"doctor","query":"doctor","name":null,"generic":true,"days_ago":[1,5],"places":[]},"pickup":null,"riders":null,"vehicle":null}

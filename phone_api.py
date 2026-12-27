@@ -14,7 +14,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from agent import FIRST_QUESTION, Agent
+from agent import FIRST_QUESTION, INTRO, SORRY, Agent
 from cab import CANCEL_WORDS, HERE, Sarvam, env_key, norm, search_map
 from family import Accounts, phone
 
@@ -26,7 +26,7 @@ SETTLE_SECONDS = 1.5  # wait this long in case a longer version of the sentence 
 NAMES = {"te-IN": "Telugu", "hi-IN": "Hindi", "en-IN": "English", "ta-IN": "Tamil", "kn-IN": "Kannada",
          "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "pa-IN": "Punjabi",
          "od-IN": "Odia"}
-HELLO = "This is your cab helper. Where do you want to go?"
+HELLO = INTRO + FIRST_QUESTION
 UNKNOWN = "This number is not registered. Please ask your family to add it in the app."
 
 
@@ -51,7 +51,7 @@ class Phone:
         except ValueError:
             found = None
         if not found:
-            return {"known": False, "language": "Hindi", "greeting": "Namaste! " + HELLO}
+            return {"known": False, "language": "Hindi", "greeting": "Namaste. " + HELLO}
         store = self.accounts.store(found[1])
         code = store.language()
         english = "Namaste {}. {}".format(store.name, HELLO)
@@ -124,7 +124,11 @@ class Phone:
                     agent.d.pop("offer")
         if said and not waiting:
             hello = new and phone(form.get("caller")) not in self.greeted
-            english = (agent.greeting() if hello else "") + agent.hear(said)
+            english = agent.hear(said)
+            if hello:  # their first words: greet, with no apology and not twice
+                english = english.removeprefix(SORRY)
+                if not english.startswith(agent.greeting()):
+                    english = agent.greeting() + english
             self.greeted.discard(phone(form.get("caller")))
         else:
             english = agent.d["history"][-1]["content"]

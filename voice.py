@@ -15,7 +15,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from agent import Agent
+from agent import Agent, again
 from cab import Call, Sarvam, search_map
 from family import Accounts, phone
 
@@ -87,7 +87,7 @@ class Session:
         meaning = self.sarvam.understand(self.store, self.question, heard) if heard else {}
         if not understood(meaning):
             # Leave the booking where it is and ask the same question again.
-            return self.reply(heard, "Sorry, I did not understand. " + self.question)
+            return self.reply(heard, again(self.question))
         # A finished call stays open for cancelling. Anything else begins a new trip.
         if self.call.done and not (meaning.get("cancel") or self.call.d.get("cancelling")):
             self.call = Call(self.store, self.search)

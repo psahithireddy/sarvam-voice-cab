@@ -321,7 +321,8 @@ class Families(unittest.TestCase):
             self.assertEqual(post("/start")[0], 400)
             self.assertEqual(post("/call", {"number": "9000000009"})[0], 404)
             self.assertEqual(post("/call", {"number": "9000000001"})[1]["name"], "Amma")
-            self.assertEqual(post("/start")[1]["reply"], "Namaste Amma. Where do you want to go?")
+            self.assertEqual(post("/start")[1]["reply"], "Namaste Amma. I am your cab booking service. "
+                             "Would you like to book a cab to somewhere today?")
             self.assertIn("Called from", post("/family")[1]["events"][0]["body"])
         finally:
             server.shutdown()
@@ -350,10 +351,21 @@ class PhoneLine(unittest.TestCase):
         self.assertFalse(reply["known"])
         self.assertEqual(self.model.seen, [])
 
+    def test_words_that_make_no_sense_repeat_the_opening(self):
+        line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
+        self.model.meaning = {"unclear": True}
+        first = line.hear(dict(call, said="hello"))["say"]
+        self.assertEqual(first.count("I am your cab booking service"), 1)
+        self.assertNotIn("Sorry", first)
+        second = line.hear(dict(call, said="mmm"))["say"]
+        third = line.hear(dict(call, said="hmm hmm"))["say"]
+        self.assertEqual(second, third)  # the apology does not pile up
+        self.assertIn("Sorry, I did not understand. Namaste Amma.", second)
+
     def test_a_whole_call_runs_through_the_harness(self):
         line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
         self.model.moves = [[("set_trip", {"pickup_id": "home"})], "Where to?"]
-        self.assertEqual(line.hear(dict(call, said="hello"))["say"], "[te-IN] Namaste Amma. Where to?")
+        self.assertEqual(line.hear(dict(call, said="hello"))["say"], "[te-IN] Namaste Amma. I am your cab booking service. Where to?")
         self.assertIn("Test Area", self.model.seen[0][0]["content"])  # home reaches the model
         self.model.moves = [[("find_place", {"query": "Test Clinic", "words": "clinic", "name": "Test"})],
                             "Shall we go to Test Clinic?"]
@@ -372,7 +384,7 @@ class PhoneLine(unittest.TestCase):
     def test_the_call_opens_in_the_callers_language_and_greets_once(self):
         line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
         opening = line.start(call)
-        self.assertEqual((opening["language"], opening["greeting"][:25]), ("Telugu", "[te-IN] Namaste Amma. Thi"))
+        self.assertEqual((opening["language"], opening["greeting"][:25]), ("Telugu", "[te-IN] Namaste Amma. I a"))
         self.model.moves = ["Where to?"]
         self.assertEqual(line.hear(dict(call, said="hello"))["say"], "[te-IN] Where to?")
         self.assertFalse(line.start({"caller": "+919999999999"})["known"])
@@ -450,7 +462,7 @@ class Remembered(unittest.TestCase):
 
     def test_no_way_back_is_offered_after_going_home(self):
         self.rode("city", "home")
-        self.assertEqual(self.agent()[1], "Where do you want to go?")
+        self.assertTrue(self.agent()[1].endswith("Would you like to book a cab to somewhere today?"))
 
     def test_the_usual_vehicle_is_asked_about_not_assumed(self):
         self.rode("city", "home")

@@ -15,7 +15,9 @@ from cab import (CANCEL_WORDS, DRAFT_MINUTES, MAX_MISSES, VEHICLES, Call, fare, 
 
 MAX_STEPS = 6  # model calls in one turn, so it can never loop
 KEEP = 40  # messages of the call that are sent back each turn
-FIRST_QUESTION = "Where do you want to go?"
+INTRO = "I am your cab booking service. "
+FIRST_QUESTION = "Would you like to book a cab to somewhere today?"
+SORRY = "Sorry, I did not understand. "
 
 PROMPT = """You are on a phone call helping an elderly person book a cab. You see the whole call.
 Always reply in short, simple English, even though they speak another language (it is translated for them): one or two sentences, one question at a time.
@@ -68,6 +70,11 @@ TOOLS = [
 ]
 
 
+def again(line):
+    """The same line once more, after words that made no sense."""
+    return SORRY + line.removeprefix(SORRY)
+
+
 class Agent:
     def __init__(self, sarvam, store, search=search_map):
         self.sarvam, self.store, self.search = sarvam, store, search
@@ -114,7 +121,8 @@ class Agent:
     # --- what is remembered about this person: all of it is only suggested ---
 
     def greeting(self):
-        return "Namaste {}. ".format(self.store.name) if self.store.name else ""
+        name = " " + self.store.name if self.store.name else ""
+        return "Namaste{}. {}".format(name, INTRO)
 
     def read_notes(self):
         if not self.store.notes:
@@ -184,6 +192,9 @@ class Agent:
         last = d["history"][-1]["content"] if d["history"] else ""
         meaning = self.sarvam.understand(self.store, last, said)
         answer = meaning.get("answer")
+        heard = ("answer", "drop", "pickup", "riders", "vehicle", "cancel", "stop", "cheapest")
+        if last and meaning.get("unclear") and not any(meaning.get(k) for k in heard):
+            return again(last)  # nothing changes, so what was asked still stands
         offer, asked = d.pop("offer", None), d.pop("asked_vehicle", None)
         if asked and answer == "yes" and not meaning.get("vehicle"):
             meaning["vehicle"] = asked
