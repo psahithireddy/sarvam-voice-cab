@@ -66,7 +66,8 @@ Create your own test account with made-up details; the free host forgets them af
 - One family account adds its parents: name, relation, phone numbers (more than one), language,
   home address and notes. Parents never need a password.
 - A caller is recognised by phone number, which loads their language, home, places and nicknames.
-- Add each person to notify (you, your husband) and choose which parents they hear about.
+- Each parent is a card, with the people to notify (you, your husband) kept inside it.
+- Search parents by name or relationship.
 - Each parent has a History tab with their calls, rides, cancellations and requests for help.
 - Each parent's memory is separate, and one number can belong to only one parent.
 
@@ -166,7 +167,7 @@ completed on real calls, but the line is still rough.
 
 ## Limits
 
-- Runs on one computer only. There is no hosted version.
+- The hosted demo is on a free plan: it sleeps when unused and forgets accounts and parents.
 - Sign-in is for the demo, not real authentication. Do not reuse a real password.
 - In the web app a call is simulated by entering the number. Notifications are not sent by SMS.
 - A real call passes through two agents (Sarvam's and ours), which can misquote or repeat a turn.
