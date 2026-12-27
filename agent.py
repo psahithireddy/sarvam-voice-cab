@@ -11,7 +11,7 @@ import uuid
 from collections import Counter
 
 from cab import (CANCEL_WORDS, DRAFT_MINUTES, MAX_MISSES, VEHICLES, Call, fare, label, norm,
-                 resolve, search_google, search_map, vehicle_said)
+                 resolve, ride_status, search_google, search_map, vehicle_said)
 
 MAX_STEPS = 6  # model calls in one turn, so it can never loop
 KEEP = 40  # messages of the call that are sent back each turn
@@ -192,9 +192,15 @@ class Agent:
         last = d["history"][-1]["content"] if d["history"] else ""
         meaning = self.sarvam.understand(self.store, last, said)
         answer = meaning.get("answer")
-        heard = ("answer", "drop", "pickup", "riders", "vehicle", "cancel", "stop", "cheapest")
+        heard = ("answer", "drop", "pickup", "riders", "vehicle", "cancel", "stop", "cheapest", "ride_question")
         if last and meaning.get("unclear") and not any(meaning.get(k) for k in heard):
             return again(last)  # nothing changes, so what was asked still stands
+        # A question about the booked cab is answered by code, and changes nothing.
+        if meaning.get("ride_question") and not d["slots"] and not d["guess"] \
+                and not any(meaning.get(k) for k in ("drop", "pickup", "riders", "vehicle", "cancel")):
+            status = ride_status(self.store)
+            if status:
+                return status
         offer, asked = d.pop("offer", None), d.pop("asked_vehicle", None)
         if asked and answer == "yes" and not meaning.get("vehicle"):
             meaning["vehicle"] = asked

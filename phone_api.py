@@ -115,10 +115,13 @@ class Phone:
             # A cut call or a booked ride must be told to them before their words are acted on.
             agent.start()  # the caller has not heard this opening yet
             cancel = any(w in norm(said) for w in CANCEL_WORDS)
-            waiting = agent.must_tell and not cancel
-            if not waiting and agent.d.get("offer"):
+            meaning = {}
+            if said and not cancel and (agent.must_tell or agent.d.get("offer")):
+                meaning = self.sarvam.understand(agent.store, FIRST_QUESTION, said)
+            asking = meaning.get("ride_question")  # about the booked ride, so answer it at once
+            waiting = agent.must_tell and not cancel and not asking
+            if not waiting and not asking and agent.d.get("offer"):
                 # Offer the way back unless their first words already say where to go.
-                meaning = self.sarvam.understand(agent.store, FIRST_QUESTION, said) if said else {}
                 waiting = not (cancel or meaning.get("drop") or meaning.get("pickup"))
                 if not waiting:
                     agent.d.pop("offer")

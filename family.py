@@ -11,7 +11,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from cab import HERE, LANGUAGES, Store, as_place, osm, where
+from cab import HERE, LANGUAGES, Store, as_place, osm, rides, where
 
 ID_PATTERN = r"[a-z0-9_-]{3,30}"
 
@@ -63,6 +63,7 @@ class Accounts:
             CREATE TABLE IF NOT EXISTS watchers(family TEXT, number TEXT, name TEXT, pids TEXT,
                                                 UNIQUE(family, number));
             CREATE TABLE IF NOT EXISTS events(family TEXT, pid INTEGER, body TEXT, sent_to TEXT, created TEXT);
+            CREATE TABLE IF NOT EXISTS alerts(draft TEXT, stage TEXT, UNIQUE(draft, stage));
         """)
         # Numbers saved before there were names keep hearing about everyone.
         self.db.execute("INSERT OR IGNORE INTO watchers SELECT family, number, '', NULL FROM contacts")
@@ -243,6 +244,29 @@ class Accounts:
                             "ORDER BY rowid DESC LIMIT 100", family, self.owns(family, pid))
         return [{"body": b, "sent_to": s, "when": w} for b, s, w in rows]
 
+    def track(self, family):
+        """Each parent's latest ride. Tells the family once when the cab arrives and when it gets there.
+
+        Stages are only looked at when the app is open, so there is no background job.
+        """
+        found = {}
+        for (pid,) in self.run("SELECT pid FROM parents WHERE family=?", family):
+            store = self.store(pid)
+            booked = rides(store)
+            store.db.close()
+            if not booked:
+                continue
+            ride = found[pid] = booked[0]
+            news = (("arrived", ("arrived", "riding", "reached"), "The cab is outside."),
+                    ("reached", ("reached",), "Reached {}.".format(ride["to"])))
+            for name, stages, body in news:
+                if ride["stage"] in stages and not self.run(
+                        "SELECT 1 FROM alerts WHERE draft=? AND stage=?", ride["id"], name):
+                    self.run("INSERT INTO alerts VALUES(?,?)", ride["id"], name)
+                    self.notify(family, pid, body)
+        return found
+
     def overview(self, family):
-        return {"id": family, "parents": self.parents(family), "watchers": self.watchers(family),
+        rides_now = self.track(family)  # first, so its alerts are in the events below
+        return {"id": family, "rides": rides_now, "parents": self.parents(family), "watchers": self.watchers(family),
                 "events": self.events(family)}

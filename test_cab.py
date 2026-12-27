@@ -351,6 +351,39 @@ class PhoneLine(unittest.TestCase):
         self.assertFalse(reply["known"])
         self.assertEqual(self.model.seen, [])
 
+    def test_the_ride_moves_on_and_can_be_asked_about(self):
+        line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
+        self.model.moves = [[("set_trip", {"pickup_id": "home"})], "Where to?"]
+        line.hear(dict(call, said="hello"))
+        self.model.moves = [[("find_place", {"query": "Test Clinic", "words": "clinic", "name": "Test"})], "Go there?"]
+        line.hear(dict(call, said="clinic"))
+        self.model.meaning = {"answer": "yes"}
+        line.hear(dict(call, said="yes"))
+        self.model.meaning = {"riders": 2, "vehicle": "auto"}
+        line.hear(dict(call, said="two, auto"))
+        self.model.meaning = {"answer": "yes"}
+        booked = line.hear(dict(call, said="yes, book"))["say"]
+        self.assertIn("in cash", booked)
+        self.assertIn("I repeat, your OTP is", booked)
+
+        pid = self.accounts.find("9000000001")[1]
+        ago = lambda seconds: self.accounts.store(pid).run(
+            "UPDATE bookings SET created=?", str(dt.datetime.now() - dt.timedelta(seconds=seconds)))
+        ago(40)
+        self.model.meaning = {"ride_question": True}
+        again = {"caller": "+919000000001", "call_id": "c2"}
+        self.assertIn("Your cab is outside.", line.hear(dict(again, said="where is my cab"))["say"])
+        ago(200)
+        for _ in range(2):  # the family is told once each, however often the page asks
+            overview = self.accounts.overview("reddy")
+        self.assertEqual(overview["rides"][pid]["stage"], "reached")
+        bodies = [e["body"] for e in overview["events"]]
+        self.assertEqual(sum("cab is outside" in b for b in bodies), 1)
+        self.assertEqual(sum("Reached Test Clinic" in b for b in bodies), 1)
+        later = {"caller": "+919000000001", "call_id": "c3"}
+        self.model.meaning = {}
+        self.assertNotIn("already have a ride", line.hear(dict(later, said="hello"))["say"])
+
     def test_words_that_make_no_sense_repeat_the_opening(self):
         line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
         self.model.meaning = {"unclear": True}

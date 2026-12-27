@@ -114,6 +114,13 @@
   #booked svg.i { width: 1.8rem; height: 1.8rem; color: var(--ok); }
   #booked b { display: block; color: var(--ok); font-size: 1.15rem; }
   #booked span span { display: block; font-size: .9rem; }
+  .journey { margin-top: .9rem; padding: .85rem 1rem; border: 1px solid var(--ok); border-radius: .75rem; }
+  .journey b, .journey small { display: block; }
+  .journey small { color: var(--soft); }
+  .journey ol { display: flex; gap: .35rem; margin: .7rem 0 0; padding: 0; list-style: none; }
+  .journey li { flex: 1; border-top: .3rem solid var(--line); padding-top: .3rem; font-size: .75rem; color: var(--soft); }
+  .journey li.done { border-color: var(--ok); color: var(--ink); }
+  .journey li[aria-current] { font-weight: 700; }
   .dock { position: sticky; bottom: 0; background: var(--bg); text-align: center; padding: .5rem 0 calc(1rem + env(safe-area-inset-bottom)); }
   #talk { width: 8.5rem; height: 8.5rem; border-radius: 50%; flex-direction: column; gap: .3rem; border: 0; background: var(--primary); color: var(--primary-ink); font-weight: 600; font-size: 1.05rem; line-height: 1.2; box-shadow: 0 0 0 .5rem color-mix(in srgb, var(--primary) 22%, transparent); }
   #talk:hover { background: var(--primary-hover); }
@@ -301,7 +308,7 @@ function showRide(ride) {
   $("booked").hidden = !ride;
   if (!ride) return;
   $("bookedTitle").textContent = words.booked;
-  $("trip").textContent = `${ride.from} → ${ride.to} · ${ride.riders} ${ride.riders === 1 ? "person" : "people"} · ${ride.vehicle}`;
+  $("trip").textContent = `${ride.from} → ${ride.to} · ${ride.riders} ${ride.riders === 1 ? "person" : "people"} · ${ride.vehicle} ${ride.car} · OTP ${ride.otp} · Rs ${ride.fare} cash`;
 }
 
 function el(tag, text, parent) {
@@ -354,7 +361,9 @@ function show(overview) {
   // New notifications appear without reloading. The forms are left alone.
   refresh = setInterval(async () => {
     if ($("familyView").hidden) return;
-    drawEvents($("events"), (await post("/family", "{}").catch(() => family)).events);
+    const now = await post("/family", "{}").catch(() => family);
+    drawEvents($("events"), now.events);
+    drawRides(family.rides = now.rides);
     drawHistory();
   }, 5000);
 }
@@ -478,6 +487,26 @@ function person(p, line, parent) {
   el("b", p.name, text); el("small", line, text);
 }
 
+const RIDE_STEPS = [["booked", "Booked"], ["arrived", "Cab outside"], ["riding", "On the way"], ["reached", "Reached"]];
+
+// The latest ride of each parent, moving along as the simulation does.
+function drawRides(rides) {
+  document.querySelectorAll(".journey").forEach(box => {
+    const ride = (rides || {})[box.dataset.pid];
+    box.textContent = ""; box.hidden = !ride;
+    if (!ride) return;
+    el("b", `${ride.from} → ${ride.to}`, box);
+    el("small", `${ride.driver} · ${ride.vehicle} ${ride.car} · OTP ${ride.otp} · Rs ${ride.fare} cash · simulated ride`, box);
+    const steps = el("ol", "", box);
+    const at = RIDE_STEPS.findIndex(s => s[0] === ride.stage);
+    RIDE_STEPS.forEach(([, text], i) => {
+      const step = el("li", text, steps);
+      step.className = i <= at ? "done" : "";
+      if (i === at) step.setAttribute("aria-current", "step");
+    });
+  });
+}
+
 function fill(overview) {
   family = overview;
   drawEvents($("events"), overview.events);
@@ -499,6 +528,7 @@ function fill(overview) {
       button.setAttribute("aria-pressed", (name === "History") === (historyOf === p.pid));
       button.onclick = () => { historyOf = name === "History" ? p.pid : null; fill(family); };
     });
+    const journey = el("div", "", card); journey.className = "journey"; journey.dataset.pid = p.pid; journey.hidden = true;
     if (historyOf === p.pid) {
       const box = el("div", "Loading…", card); box.id = "history"; box.className = "feed";
       return;
@@ -510,6 +540,7 @@ function fill(overview) {
     if (p.notes) fact("note", p.notes, facts);
     drawNotify(p, card);
   });
+  drawRides(overview.rides);
   overview.parents.forEach(p => p.phones.forEach(number => {
     const pick = el("button", "", $("known")); pick.type = "button";
     person(p, `${number} · ${languageName(p.language)}`, pick);

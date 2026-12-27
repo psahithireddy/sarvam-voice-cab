@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from agent import Agent, again
-from cab import Call, Sarvam, search_map
+from cab import Call, Sarvam, fare, ride_codes, search_map
 from family import Accounts, phone
 
 HERE = Path(__file__).parent
@@ -39,7 +39,7 @@ class Voice(Sarvam):
 
 
 def understood(meaning):
-    return any(meaning.get(k) for k in ("answer", "drop", "pickup", "riders", "vehicle", "cancel"))
+    return any(meaning.get(k) for k in ("answer", "drop", "pickup", "riders", "vehicle", "cancel", "ride_question"))
 
 
 class Session:
@@ -63,7 +63,9 @@ class Session:
         for draft, src, dst, riders, vehicle in self.rides():
             if draft not in self.earlier:
                 name = lambda p: self.store.places.get(p, {}).get("name", p)
-                return {"from": name(src), "to": name(dst), "riders": riders, "vehicle": vehicle}
+                car, otp = ride_codes(draft)
+                return {"from": name(src), "to": name(dst), "riders": riders, "vehicle": vehicle,
+                        "car": car, "otp": otp, "fare": fare(self.store, vehicle, src, dst)}
         return None
 
     def start(self):

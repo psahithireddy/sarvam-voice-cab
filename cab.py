@@ -25,6 +25,8 @@ LANGUAGES = "en-IN te-IN hi-IN ta-IN kn-IN ml-IN mr-IN bn-IN gu-IN pa-IN od-IN".
 # name: (seats, base fare, fare per km)
 VEHICLES = {"auto": (3, 30, 15), "car": (4, 60, 20), "large car": (6, 90, 28)}
 DRAFT_MINUTES = 15
+# The simulated ride: seconds after booking at which each stage begins.
+STAGES = ((0, "booked"), (30, "arrived"), (60, "riding"), (150, "reached"))
 MAX_MISSES = 3
 # Checked in code too, so a cancel request is never missed by the model.
 CANCEL_WORDS = ("cancel", "క్యాన్సిల్", "కాన్సల్", "రద్దు", "कैंसल", "रद्द")
@@ -219,6 +221,50 @@ class Store:
             self.on_message(body)
 
 
+def stage(created):
+    age = (dt.datetime.now() - dt.datetime.fromisoformat(created)).total_seconds()
+    return [name for start, name in STAGES if age >= start or not start][-1]
+
+
+def ride_codes(draft):
+    """(car number, driver's OTP) for a mock ride. A new OTP for every ride."""
+    return "TS09 {:04d}".format(int(draft[:6], 16) % 10000), str(1000 + int(draft[-6:], 16) % 9000)
+
+
+def rides(store):
+    """Booked rides of the last 2 hours, newest first, with how far each has got."""
+    recent = str(dt.datetime.now() - dt.timedelta(hours=2))
+    rows = store.run("SELECT draft_id, src, dst, riders, vehicle, bookings.created FROM rides "
+                     "JOIN bookings USING(draft_id) WHERE bookings.created>? ORDER BY bookings.rowid DESC", recent)
+    name = lambda p: store.places.get(p, {}).get("name", p)
+    found = []
+    for draft, src, dst, riders, vehicle, created in rows:
+        car, otp = ride_codes(draft)
+        found.append({"id": draft, "from": name(src), "to": name(dst), "riders": riders, "vehicle": vehicle,
+                      "driver": "Suresh", "car": car, "otp": otp, "fare": fare(store, vehicle, src, dst),
+                      "stage": stage(created)})
+    return found
+
+
+def ride_status(store):
+    """What to tell a parent who asks about their ride, or None if there is none."""
+    found = rides(store)
+    if not found:
+        return None
+    ride = found[0]
+    where = "home" if ride["to"] == "Home" else ride["to"]
+    if ride["stage"] == "reached":
+        return "You have reached {}. The fare was Rs {}, paid to the driver in cash.".format(where, ride["fare"])
+    if ride["stage"] == "riding":
+        return "You are on the way to {}. Pay the driver Rs {} in cash when you get there.".format(
+            where, ride["fare"])
+    now = "Your cab is outside." if ride["stage"] == "arrived" else "Your driver {} is on the way.".format(
+        ride["driver"])
+    otp = " ".join(ride["otp"])
+    return "{} Vehicle: {}, number {}. Your OTP is {}. I repeat, {}. Pay the driver Rs {} in cash.".format(
+        now, ride["vehicle"], ride["car"], otp, otp, ride["fare"])
+
+
 def has_name(store, place, name):
     known = [store.places[place]["name"]] + store.nicknames(place)
     return any(" {} ".format(norm(name)) in " {} ".format(norm(k)) for k in known)
@@ -276,8 +322,7 @@ class Call:
         self.done = False
 
     def start(self):
-        recent = str(dt.datetime.now() - dt.timedelta(hours=2))
-        ride = self.store.run("SELECT details FROM bookings WHERE created>? ORDER BY created DESC", recent)
+        ride = self.last_ride()
         limit = str(dt.datetime.now() - dt.timedelta(minutes=DRAFT_MINUTES))
         saved = self.store.run("SELECT body FROM drafts WHERE updated>? ORDER BY updated DESC", limit)
         if saved:
@@ -288,7 +333,7 @@ class Call:
             where = " to " + self.store.places[drop["id"]]["name"] if drop else ""
             return "Your last call was cut. Shall we continue your trip{}?".format(where)
         if ride:
-            return "You already have a ride. {} Do you need another one?".format(ride[0][0])
+            return "You already have a ride. {} Do you need another one?".format(ride[1])
         return "Where do you want to go?"
 
     def save(self):
@@ -307,8 +352,9 @@ class Call:
     def last_ride(self):
         recent = str(dt.datetime.now() - dt.timedelta(hours=2))
         rows = self.store.run(
-            "SELECT draft_id, details FROM bookings WHERE created>? ORDER BY created DESC", recent)
-        return rows[0] if rows else None
+            "SELECT draft_id, details, created FROM bookings WHERE created>? ORDER BY created DESC", recent)
+        rows = [row for row in rows if stage(row[2]) != "reached"]
+        return rows[0][:2] if rows else None
 
     def cancel_request(self):
         d = self.d
@@ -319,6 +365,9 @@ class Call:
         ride = self.last_ride()
         if not ride:
             return "There is no booked ride to cancel."
+        booked = self.store.run("SELECT created FROM bookings WHERE draft_id=?", ride[0])[0][0]
+        if stage(booked) == "riding":
+            return "You are already on the way, so it cannot be cancelled."
         d["cancelling"] = ride[0]
         return "Do you want to cancel this ride? {}".format(ride[1])
 
@@ -527,11 +576,13 @@ class Call:
     def book(self):
         d = self.d
         drop, pickup = d["slots"]["drop"], d["slots"]["pickup"]
-        number = int(d["id"][:6], 16)
-        details = ("Your driver Suresh will arrive in {} minutes. Vehicle: {}, number TS09 {:04d}. "
-                   "Pickup: {}. Destination: {}.").format(
-            4 + number % 6, d["vehicle"], number % 10000, label(self.store, pickup["id"]),
-            label(self.store, drop["id"]))
+        car, otp = ride_codes(d["id"])
+        details = ("Your driver Suresh will arrive in {} minutes. Vehicle: {}, number {}. "
+                   "Pickup: {}. Destination: {}. Tell the driver the OTP {}. "
+                   "Pay the driver Rs {} in cash.").format(
+            4 + int(d["id"][:6], 16) % 6, d["vehicle"], car, label(self.store, pickup["id"]),
+            label(self.store, drop["id"]), " ".join(otp),
+            fare(self.store, d["vehicle"], pickup["id"], drop["id"]))
         if not self.store.run("SELECT 1 FROM bookings WHERE draft_id=?", d["id"]):
             self.store.run("INSERT INTO bookings VALUES(?,?,?)", d["id"], details, str(dt.datetime.now()))
             self.store.run("INSERT INTO trips VALUES(?,?)", drop["id"], str(dt.date.today()))
@@ -545,14 +596,14 @@ class Call:
                     self.store.run("INSERT OR IGNORE INTO nicknames VALUES(?,?,'learned')",
                                    norm(slot["words"]), slot["id"])
         self.done = True
-        return "Your ride is booked. " + details
+        return "Your ride is booked. {} I repeat, your OTP is {}.".format(details, " ".join(otp))
 
 
 PROMPT = """Extract information from ONE sentence spoken by an elderly person booking a cab. The sentence may be in any Indian language, in native or Roman script, or in English.
 Extract only what is in that sentence. The question they were asked is context only: never copy anything from it.
 Reply with JSON only:
 {"answer": "yes"|"no"|"unknown"|null, "drop": mention|null, "pickup": mention|null,
- "riders": number|null, "vehicle": "auto"|"car"|"large car"|null, "cancel": bool, "cheapest": bool, "stop": bool, "unclear": bool}
+ "riders": number|null, "vehicle": "auto"|"car"|"large car"|null, "cancel": bool, "cheapest": bool, "stop": bool, "unclear": bool, "ride_question": bool}
 mention = {"words": string, "query": string, "name": string|null, "generic": bool, "days_ago": [min,max]|null, "places": [ids]}
 Rules:
 - drop: wherever they want to go. Any sentence naming or describing a destination MUST have a drop.
@@ -570,6 +621,7 @@ Rules:
 - cheapest: true if they want the cheapest or a cheaper vehicle.
 - stop: true if they want to end the call or want nothing more now ("bye", "that's all", "no need, thank you"). false for a plain "no" to one question, and for thanks that go with a yes or a request.
 - unclear: true ONLY for noise, mumbling, filler ("mmm"), a bare "hello", or words with no meaning. A sentence that means something is never unclear, even with nothing to extract: a health problem ("my knees hurt", "నా మోకాళ్ళు నొప్పిగా ఉన్నాయి") is false, a question ("who is this?", "how much?") is false.
+- ride_question: true if they ask about a cab already booked: where it is, when it comes, the driver, the car number, the OTP or code, or what to pay the driver ("kitna paisa dena hai"). false while they are asking to book.
 - riders counts the speaker. "iddaram" and "do log" are 2.
 Examples:
 "monna poina doctor daggariki vellali" -> {"answer":null,"drop":{"words":"doctor","query":"doctor","name":null,"generic":true,"days_ago":[1,5],"places":[]},"pickup":null,"riders":null,"vehicle":null}
