@@ -1,17 +1,35 @@
 # Voice cab booking for elderly parents
 
+**A parent rings an ordinary phone number, says where to go in their own language, and gets a cab booked.
+No app, no typing, no smartphone needed.** Their family sets it up once.
+
 Built for the Sarvam Year-End Hackathon.
 
-A parent says where to go in their own language and their own words
-("monna poina doctor daggariki vellali": take me to the doctor I saw the other day).
-The app works out the place, reads the trip back, and books only after a clear yes.
+**This is a prototype. Rides, drivers and fares are mock. No cab is ever booked.** The phone calls are real.
 
-**This is a prototype. Rides, drivers and fares are mock. No cab is ever booked.**
+## How a family uses it
 
-**Try it live:** https://sarvam-voice-cab.onrender.com/ (mock rides; the first load can take a minute).
-Create your own test account with made-up details; the free host forgets them after it sleeps.
+1. **Register them.** Create a family account and add your parent's phone number, language and home.
+2. **Share one number.** It is shown after you sign in. Save it on their phone.
+3. **They just call.** "I want to go to the eye hospital." The line suggests a place, asks how many people and
+   which vehicle, reads the trip back, and books only after a yes.
 
-**Demo video:** https://youtu.be/54wJ_rwAWv4 (the web app in Telugu, recorded without sound)
+## What sets it apart
+
+- **Find a place by talking.** No need to know its name or address: "my eyes hurt" gets a real hospital nearby
+  suggested, and the trip is booked from the same conversation.
+- **Remembers their pattern.** "The doctor from the day before yesterday" (Telugu "monna") finds that place in
+  their past rides. After a ride it offers the way back, and it asks about the usual vehicle.
+- **Speaks their way.** It greets them by name in their own language, understands everyday mixed speech
+  ("cab book చేయండి"), and respects the family's note ("bad knees, no autos").
+
+## Try it
+
+- **Live:** https://sarvam-voice-cab.onrender.com/ (mock rides; the first load can take a minute).
+  Create your own account with made-up details; the free host forgets them when it restarts or sleeps.
+- **Demo video:** https://youtu.be/kiYcex4mGZA (family setup, then a real phone call in Telugu from 3:23)
+- **By phone:** sign in, add the number you will call from under **Family**, then use **Place real call** on the
+  **Call** tab. **Call via app** tries the same conversation in the browser.
 
 ## Features
 
@@ -25,7 +43,9 @@ Create your own test account with made-up details; the free host forgets them af
 
 **Talking to it**
 
-- Tap-to-talk web page with spoken replies, plus a typed mode in the terminal.
+- A real phone number, answered by a Sarvam voice agent. A call ends after 5 minutes.
+- A web page that stands in for the phone: tap once, it sends when you pause, and replies aloud. There is also a
+  typed mode in the terminal.
 - 11 language choices: Telugu, Hindi, English, Tamil, Kannada, Malayalam, Marathi,
   Bengali, Gujarati, Punjabi and Odia. Replies use the parent's language.
 - Listens with language detection, and listens again in the default language if it
@@ -48,11 +68,15 @@ Create your own test account with made-up details; the free host forgets them af
 **Booking safely**
 
 - Confirms whether the pickup is from home, or asks where to pick up.
-- Asks how many people, then offers the vehicles that fit, with fares.
+- Asks how many people, then offers the vehicles that fit, with fares. Asked which vehicle, "a cab" means a car.
 - Reads back pickup, destination, passengers, vehicle and fare before booking.
+- A separate Sarvam 105B check reads the answer to "Should I book it?" in any language: "ok" or "do it" books,
+  "tomorrow" does not, and only a goodbye ends the call. If it cannot tell, it asks for yes or no.
+  (69 typed phrases across the 11 languages were all judged correctly; misheard speech can still go wrong.)
 - A booked ride can be cancelled by saying so, and cancelling is confirmed aloud.
 - A call cut in the middle can be resumed within 15 minutes.
 - Mentions a ride booked in the last 2 hours before starting another.
+- A trip that is fully known is never just passed to the family: it is read back to be confirmed.
 
 **Personal, but only as suggestions**
 
@@ -66,6 +90,7 @@ Create your own test account with made-up details; the free host forgets them af
 - One family account adds its parents: name, relation, phone numbers (more than one), language,
   home address and notes. Parents never need a password.
 - A caller is recognised by phone number, which loads their language, home, places and nicknames.
+- Home is picked on a map: search suggestions, then drag or tap the pin.
 - Each parent is a card, with the people to notify (you, your husband) kept inside it.
 - Search parents by name or relationship.
 - After booking, **Track ride** opens a simulated map of the cab. The link works without signing in,
@@ -81,10 +106,11 @@ Create your own test account with made-up details; the free host forgets them af
 | Understanding what was said | Sarvam 105B (`sarvam-105b-conversations`) |
 | Translating replies | Mayura v1 |
 | Text to speech | Bulbul v3 |
+| Judging the yes to booking | Sarvam 105B |
 | Real phone calls | Sarvam Voice Agents (answers the call, hears and speaks, calls our tools) |
 
 The language model has no tool that books. Only the code books, after its own read-back gets a
-clear yes. Code also checks cancels, fares and places, and stops a turn after 6 model calls.
+clear yes (a model reads the answer; the code decides). Code also checks cancels, fares and places, and stops a turn after 6 model calls.
 
 ## How it works
 
@@ -97,8 +123,8 @@ flowchart TD
     subgraph S[Sarvam cloud]
         A[Voice agent: turns speech into text and speaks replies]
     end
-    subgraph O[Our code, reached through a tunnel]
-        H[hear tool in phone_api.py]
+    subgraph O[Our server on Render]
+        H["/phone/start and /phone/hear"]
         U[Sarvam 105B: what did they mean?]
         C{Code: a clear yes to the read-back?}
         B[Code books the mock ride and notes it for the family]
@@ -130,7 +156,14 @@ You need Python 3.9 or later, a Sarvam API key, and Chrome or Safari for the mic
 Then create a family account, add a parent under **Family (admin)**, and under **Call** enter
 their number to try a call.
 
-Optional: add `GOOGLE_PLACES_API_KEY=your-key` to `.env` for Google Places search.
+Optional settings in `.env`:
+
+| Name | What it adds |
+|---|---|
+| `GOOGLE_PLACES_API_KEY` | Google place search, and a backup for addresses the free map cannot find |
+| `GOOGLE_MAPS_BROWSER_KEY` | Google map with suggestions for picking home. Needs Maps JavaScript API and Places API (New). The page can see this key, so use a separate one limited to your site |
+| `CAB_PHONE_NUMBER` | The number shown to signed-in families |
+| `AGENT_TOKEN` | Lets your voice agent call this server |
 
 Typed mode, after adding a parent on the page:
 
@@ -157,49 +190,44 @@ On a public host the app uses HTTPS-only sign-in cookies and allows 200 spoken t
 On Render's free plan the app sleeps after 15 minutes without visitors, takes about a minute
 to wake, and **forgets all accounts and parents** when it does. Use made-up details.
 
-With `GOOGLE_MAPS_BROWSER_KEY` set (Maps JavaScript API and Places API (New), limited to your site), home is picked
-on a Google map with search suggestions. The key is visible to the web page, so use a separate, restricted one.
+## Real phone calls
 
-With `GOOGLE_PLACES_API_KEY` set, a home address the free map cannot find is also sent to Google.
+On a phone call there are two agents. Sarvam's voice agent hears and speaks; our server decides.
 
-## Real phone calls (in progress)
+1. Set `AGENT_TOKEN` and `CAB_PHONE_NUMBER` on the server.
+2. In the Sarvam voice agent, point a tool that runs when the call starts at `/phone/start`, and one that runs
+   during the call at `/phone/hear`, both sending the token as a bearer token.
+3. Attach the agent to your number as an inbound deployment.
 
-Set `CAB_PHONE_NUMBER` to show the number to signed-in families on the Call tab.
+The caller's number loads their language, home, places and nicknames, from the account added on the same site.
+The server logs what callers say. Limits: 300 spoken turns a day, 80 per caller (`CAB_PHONE_TURNS`,
+`CAB_CALLER_TURNS`). Full bookings have been completed on real calls, including in Telugu.
 
-The hosted app can answer calls too. Set `AGENT_TOKEN` in Render, and point the voice agent's `start` and
-`hear` tools at `/phone/start` and `/phone/hear`, sending it as a bearer token. Callers must have their
-number added on the same site. The server logs what callers say. Limits: 300 spoken turns a day, 80 per
-caller (`CAB_PHONE_TURNS`, `CAB_CALLER_TURNS`).
-
-A parent can ring a real number. As the call starts, the Sarvam voice agent asks `/start` for a
-greeting in the caller's language, picked by their number. It then hears them and speaks, and `phone_api.py`
-runs each turn through the same harness as the web app (see the diagram above).
-
-The caller's number loads their language, home, places and nicknames. Setup, what has been tested
-and what is still unreliable are in [SARVAM_AGENT.md](SARVAM_AGENT.md). Bookings have been
-completed on real calls, but the line is still rough.
+The agent's settings are described in [SARVAM_AGENT.md](SARVAM_AGENT.md), written for running the phone side on
+your own computer with `phone_api.py` and a tunnel, which also still works.
 
 ## Limits
 
-- The hosted demo is on a free plan: it sleeps when unused and forgets accounts and parents.
-- Sign-in is for the demo, not real authentication. Do not reuse a real password.
-- In the web app a call is simulated by entering the number. Notifications are not sent by SMS.
+- Rides, drivers and fares are mock.
+- The free host erases accounts, parents and history when it restarts or sleeps.
+- Destinations are searched within 50 km of home.
+- Speech on a phone line is sometimes misheard, especially short words and place names. The voice agent starts
+  in one language and switches after hearing enough.
 - A real call passes through two agents (Sarvam's and ours), which can misquote or repeat a turn.
-- Stored data is not encrypted.
+- Sign-in is for the demo, not real authentication. Do not reuse a real password.
+- Notifications are not sent by SMS. Stored data is not encrypted.
 - Fares use straight-line distance, not road distance.
-- Web app speech has been tested with computer-generated audio. Real speech has only had short
-  trial phone calls.
 
 ## Data and attribution
 
-- What you say goes to Sarvam. Place search words and a rough area around home go to
-  OpenStreetMap, and to Google for kinds of place or when the free map has no match. Home addresses go to
-  OpenStreetMap when saved. Family phone numbers are stored on this computer. On a real call, Sarvam
-  sees the caller's number and speech and sends them to this computer through a Cloudflare tunnel,
-  and `phone_api.py` prints what was said and replied in its terminal.
-- Map data &copy; OpenStreetMap contributors. Backup place results from Google Maps.
-- Booked places are saved locally. Google limits storing Places data, so a real product
-  should keep only the place ID.
+- What you say goes to Sarvam. On a real call, Sarvam sees the caller's number and speech and sends them to
+  this server.
+- Place search words and a rough area around home go to OpenStreetMap, and to Google for kinds of place or
+  when the free map has no match. What you type in the home address box goes to Google (with a Maps key) or
+  OpenStreetMap.
+- Family phone numbers are stored on the server that runs the app.
+- Map data &copy; OpenStreetMap contributors. Maps and backup place results from Google Maps.
+- Booked places are saved. Google limits storing Places data, so a real product should keep only the place ID.
 
 ## License
 
