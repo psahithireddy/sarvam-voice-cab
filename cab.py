@@ -4,6 +4,7 @@ Code controls the steps and the memory. Sarvam 105B only reads what was said,
 and Sarvam Translate words the replies. Storage is not encrypted yet.
 """
 import datetime as dt
+import difflib
 import getpass
 import json
 import math
@@ -46,9 +47,13 @@ def km_between(a, b):
 
 
 def osm(query, **extra):
-    params = dict({"q": query, "format": "jsonv2", "countrycodes": "in", "accept-language": "en"}, **extra)
+    """Search the map for words, or with query None, ask what is at lat and lon."""
+    params = dict({"format": "jsonv2", "accept-language": "en"}, **extra)
+    if query is not None:
+        params.update(q=query, countrycodes="in")
+    page = "reverse" if query is None else "search"
     request = urllib.request.Request(
-        "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(params),
+        "https://nominatim.openstreetmap.org/{}?{}".format(page, urllib.parse.urlencode(params)),
         headers={"User-Agent": "cab-voice-hackathon-demo"})
     with osm.lock:  # the free service allows one request a second
         wait = 1.1 - (time.monotonic() - osm.last)
@@ -112,6 +117,36 @@ def env_key(name):
 def where(area):
     """Put "in" before an address part, unless it already starts with "behind", "near" and so on."""
     return area if area.lower().startswith(("behind", "near", "opp", "beside", "next", "above")) else "in " + area
+
+
+def google_home(address):
+    """Google's best match for a home address, for spellings OpenStreetMap does not know. None if no luck."""
+    key = env_key("GOOGLE_PLACES_API_KEY")
+    if not key:
+        return None
+    request = urllib.request.Request(
+        "https://places.googleapis.com/v1/places:searchText",
+        data=json.dumps({"textQuery": address, "regionCode": "IN", "languageCode": "en", "pageSize": 1}).encode(),
+        headers={"Content-Type": "application/json", "X-Goog-Api-Key": key,
+                 "X-Goog-FieldMask": "places.formattedAddress,places.location,places.types"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            rows = json.load(response).get("places", [])
+    except (urllib.error.URLError, OSError) as error:
+        print("Google search failed:", type(error).__name__)
+        return None
+    if not rows:
+        return None
+    found = rows[0].get("formattedAddress", address)
+    # Google tags villages and cities alike. A broad match counts only if it is the area they typed
+    # first, so "Some Colony, Mahabubnagar" never lands on the whole city.
+    broad = {"locality", "administrative_area_level_1", "administrative_area_level_3", "country"}
+    if broad & set(rows[0].get("types", [])):
+        typed, got = (words.split(",")[0].strip().lower() for words in (address, found))
+        if difflib.SequenceMatcher(None, typed, got).ratio() < 0.75:
+            return None
+    return {"place_id": "google-home", "lat": rows[0]["location"]["latitude"],
+            "lon": rows[0]["location"]["longitude"], "display_name": found}
 
 
 def search_google(query, home):

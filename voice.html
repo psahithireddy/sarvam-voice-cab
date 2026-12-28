@@ -135,7 +135,10 @@
   dialog::backdrop { background: #00000099; }
   dialog h2 { margin: 0 0 .35rem; font-size: 1.05rem; }
   dialog p { margin: 0; color: var(--soft); font-size: .875rem; }
-  #pickMap { position: relative; height: 15rem; margin-top: .6rem; overflow: hidden; border-radius: .5rem; border: 1px solid var(--line); background: #e5e3df; cursor: crosshair; }
+  /* Save stays in reach however long the form grows. */
+  #parentForm .row { position: sticky; bottom: -1.25rem; margin: 1.1rem -1.25rem -1.25rem; padding: .75rem 1.25rem 1.25rem; background: var(--card); border-top: 1px solid var(--line); }
+  #parentForm .error { scroll-margin-bottom: 5rem; }
+  #pickMap { position: relative; height: 12rem; margin-top: .6rem; overflow: hidden; border-radius: .5rem; border: 1px solid var(--line); background: #e5e3df; cursor: crosshair; }
   #pickMap img { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
   #pickMap i { position: absolute; left: 50%; top: 50%; width: 1.1rem; height: 1.1rem; margin: -.55rem 0 0 -.55rem; border-radius: 50%; background: #dc2626; border: 3px solid #fff; box-shadow: 0 1px 5px #0008; pointer-events: none; }
   .zoom { display: flex; gap: .4rem; justify-content: flex-end; margin: .4rem 0; }
@@ -253,7 +256,7 @@
       <div id="picker" hidden>
         <div id="pickMap" role="application" aria-label="Map. Tap to move the home pin."></div>
         <div class="zoom"><button type="button" class="small" id="zoomOut" aria-label="Zoom out">−</button><button type="button" class="small" id="zoomIn" aria-label="Zoom in">+</button></div>
-        <p>Tap the map to move the pin to their home. © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>
+        <p id="pinHint">Tap the map to move the pin to their home. © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>
       </div>
       <label>Notes for the family <textarea id="notes" rows="2" placeholder="Needs help with stairs, usual doctor…"></textarea></label>
       <p class="error" role="alert"></p>
@@ -629,29 +632,67 @@ function drawPicker() {
     const box = map.getBoundingClientRect();
     const px = left + e.clientX - box.left, py = top + e.clientY - box.top;
     spot = [Math.atan(Math.sinh(Math.PI * (1 - 2 * py / world))) * 180 / Math.PI, px / world * 360 - 180];
-    picked = true;
+    picked = placed = true;
+    search++;
     drawPicker();
+    nameSpot();
   };
+}
+
+// Keeps the address box saying the same place as the pin.
+async function nameSpot() {
+  const asked = spot, hint = $("pinHint").firstChild, save = $("parentForm").querySelector(".primary");
+  hint.textContent = "Looking up the address… © ";
+  save.disabled = true;
+  try {
+    const { address } = await post("/place", JSON.stringify({ at: asked }));
+    if (spot !== asked) return;  // the pin has moved again
+    $("address").value = address;
+    hint.textContent = "Address updated to match the pin. Edit it if you like, then Save. © ";
+  } catch (e) {
+    if (spot !== asked) return;
+    hint.textContent = "Pin moved, but check the address text yourself. © ";
+  }
+  save.disabled = false;
 }
 
 $("zoomIn").onclick = () => { zoom = Math.min(18, zoom + 1); drawPicker(); };
 $("zoomOut").onclick = () => { zoom = Math.max(5, zoom - 1); drawPicker(); };
-// New words mean the old pin no longer belongs to them.
-$("address").oninput = () => { spot = null; picked = false; drawPicker(); };
-$("findHome").onclick = async () => {
-  const error = $("parentForm").querySelector(".error");
+// The map follows the address once it is typed (on Enter or leaving the box, not on every letter,
+// which the free map search does not allow). `search` numbers lookups so a slow, old one is ignored.
+let placed = false, search = 0;
+const HINT = "Tap the map to move the pin to their home. © ";
+
+async function findHome() {
+  const asked = ++search, error = $("parentForm").querySelector(".error"), words = $("address").value.trim();
+  if (!words) return;
   error.textContent = "";
-  $("findHome").disabled = true;
+  $("pinHint").firstChild.textContent = "Searching the map… © ";
+  let hint = HINT;
   try {
-    const found = await post("/place", JSON.stringify({ address: $("address").value }));
-    spot = found.at; zoom = 16; picked = true;
+    const { at } = await post("/place", JSON.stringify({ address: words }));
+    if (asked !== search) return;
+    // A pin placed by hand stays if the words still mean about the same spot (a building the map lacks).
+    if (!(placed && spot && Math.abs(at[0] - spot[0]) < .01 && Math.abs(at[1] - spot[1]) < .01)) {
+      spot = at; zoom = 16; placed = false;
+    }
+    picked = true;
   } catch (e) {
-    error.textContent = e.message;
-    spot = spot || [17.385, 78.4867]; zoom = 11; picked = false;  // Hyderabad, to start pointing from
+    if (asked !== search) return;
+    if (placed) hint = "The map doesn't know those words, so your pin stays where it is. © ";
+    else {
+      error.textContent = e.message;
+      spot = spot || [17.385, 78.4867]; zoom = 11; picked = false;  // Hyderabad, to start pointing from
+    }
   }
+  $("pinHint").firstChild.textContent = hint;
   drawPicker();
-  $("findHome").disabled = false;
-};
+}
+
+$("address").oninput = () => { search++; if (!placed) picked = false; };  // unsearched words: let Save search them
+$("address").onchange = findHome;
+$("address").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); findHome(); } };
+$("findHome").onclick = findHome;
 
 function edit(p) {
   editing = p ? p.pid : null;
@@ -663,7 +704,9 @@ function edit(p) {
   }
   $("pphones").textContent = "";
   (p ? p.phones : [""]).forEach(number => phoneRow($("pphones"), number));
-  spot = p ? p.at : null; zoom = 16; picked = false;
+  spot = p ? p.at : null; zoom = 16; picked = placed = false; search++;
+  $("parentForm").querySelector(".primary").disabled = false;
+  $("pinHint").firstChild.textContent = "Tap the map to move the pin to their home. © ";
   openDialog("parentDialog");
   drawPicker();  // after opening, so the map has a size
 }
@@ -681,6 +724,7 @@ async function save(path, body) {
   } catch (e) {
     if (e.status === 401) show(null);
     else (error || $("status")).textContent = e.message;
+    if (error) error.scrollIntoView({ block: "nearest" });
     return false;
   } finally {
     if (button) { button.disabled = false; button.textContent = "Save"; }

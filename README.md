@@ -157,6 +157,8 @@ On a public host the app uses HTTPS-only sign-in cookies and allows 200 spoken t
 On Render's free plan the app sleeps after 15 minutes without visitors, takes about a minute
 to wake, and **forgets all accounts and parents** when it does. Use made-up details.
 
+With `GOOGLE_PLACES_API_KEY` set, a home address the free map cannot find is also sent to Google.
+
 ## Real phone calls (in progress)
 
 Set `CAB_PHONE_NUMBER` to show the number to signed-in families on the Call tab.

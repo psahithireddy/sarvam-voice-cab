@@ -19,7 +19,7 @@ from pathlib import Path
 
 from agent import Agent, again
 from cab import Call, Sarvam, env_key, fare, ride_codes, say_to, search_map
-from family import Accounts, find_home, phone
+from family import Accounts, address_at, find_home, phone
 from phone_api import MAX_BODY, Phone
 
 HERE = Path(__file__).parent
@@ -189,6 +189,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, data)
             form = json.loads(body or b"{}")
             if self.path == "/place":  # outside the lock: the map service can be slow
+                if form.get("at"):  # the pin was moved: what is the address there?
+                    return self.reply(200, {"address": address_at(float(form["at"][0]), float(form["at"][1]))})
                 row = find_home(str(form.get("address", "")).strip()[:200])
                 return self.reply(200, {"at": [float(row["lat"]), float(row["lon"])], "found": row["display_name"]})
             with self.server.lock:

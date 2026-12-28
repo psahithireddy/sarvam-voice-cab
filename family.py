@@ -12,7 +12,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-from cab import HERE, LANGUAGES, Store, as_place, looser, osm, rides, where
+from cab import HERE, LANGUAGES, Store, as_place, google_home, looser, osm, rides, where
 
 ID_PATTERN = r"[a-z0-9_-]{3,30}"
 TOO_WIDE = ("city", "state", "state_district", "county", "country")  # map results that are not an address
@@ -38,7 +38,7 @@ def check_address(address):
         raise ValueError(VAGUE)
 
 
-def find_home(address, geocode=None):
+def find_home(address, geocode=None, backup=None):
     """The map's best match for a home address. Raises ValueError with words fit to show."""
     check_address(address)
     for query in looser(address):
@@ -47,7 +47,27 @@ def find_home(address, geocode=None):
             if rows[0].get("addresstype") in TOO_WIDE:
                 raise ValueError(VAGUE)
             return rows[0]
+    if backup or not geocode:  # tests bring their own map, and must not reach Google
+        row = (backup or google_home)(address)
+        if row:
+            return row
     raise ValueError("Could not find that home address. Try the area and city, or place the pin yourself.")
+
+
+def address_at(lat, lon, lookup=None):
+    """A short address for a spot, the way a person might say it: place, area, city."""
+    row = (lookup or osm)(None, lat=lat, lon=lon, zoom=18)
+    at = row.get("address", {})
+    choices = ([row.get("name"), at.get("road")], [at.get("neighbourhood"), at.get("suburb"), at.get("city_district")],
+               [at.get("city"), at.get("town"), at.get("village"), at.get("county"), at.get("state")])
+    parts = []
+    for names in choices:  # "Ward 105 ..." means nothing to someone on the phone
+        part = next((n for n in names if n and not n.startswith("Ward ") and n not in parts), None)
+        if part:
+            parts.append(part)
+    if len(parts) < 2:
+        raise ValueError("The map has no address there. Type it yourself.")
+    return ", ".join(parts)
 
 
 def phones(numbers):

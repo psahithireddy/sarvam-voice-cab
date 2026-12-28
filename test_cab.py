@@ -10,7 +10,7 @@ import unittest
 
 from agent import Agent
 from cab import Call, Store, rank, say_to, vehicle_said
-from family import Accounts, looser, phone
+from family import Accounts, looser, phone, address_at, find_home
 from phone_api import Phone
 from phone_api import serve as serve_phone
 from voice import Allowance, Session, serve
@@ -438,6 +438,18 @@ class PhoneLine(unittest.TestCase):
         self.assertEqual(self.accounts.parents("reddy")[0]["at"], [13.01, 77.6])
         with self.assertRaisesRegex(ValueError, "inside India"):
             self.accounts.save_parent("reddy", dict(Families.AMMA, pid=pid, pin=[51.5, 0]), no_search)
+
+    def test_a_spot_on_the_map_gets_a_short_address(self):
+        row = {"name": "Green Park", "address": {"suburb": "Ward 105 Gachibowli", "city_district": "Kondapur",
+                                                "city": "Hyderabad"}}
+        self.assertEqual(address_at(17.4, 78.4, lambda query, **extra: row), "Green Park, Kondapur, Hyderabad")
+        with self.assertRaises(ValueError):
+            address_at(17.4, 78.4, lambda query, **extra: {"address": {"state": "Telangana"}})
+
+    def test_a_misspelled_address_falls_back_to_a_second_search(self):
+        row = {"place_id": "g", "lat": 16.75, "lon": 78.04, "display_name": "Old Town, Telangana"}
+        found = find_home("old town, mahubnagar", lambda query, **extra: [], lambda address: row)
+        self.assertEqual(found, row)
 
     def test_a_family_member_has_a_name(self):
         self.accounts.register("meera", "test-pass-3", " Meera ")
