@@ -54,6 +54,8 @@
   .hero { text-align: center; padding: .5rem 0 1.1rem; }
   .hero h2 { margin: 0; font-size: 1.5rem; line-height: 1.15; letter-spacing: -.03em; }
   .hero p { margin: .5rem 0 0; color: var(--soft); font-size: .875rem; }
+  .knows { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; margin: .9rem 0 0; padding: 0; }
+  .knows li { font-size: .75rem; color: var(--soft); border: 1px solid var(--line); border-radius: 99px; padding: .15rem .65rem; }
   .steps { list-style: none; counter-reset: step; margin: 0 0 1.1rem; padding: 0; display: grid; gap: .6rem; }
   .steps li { counter-increment: step; display: grid; grid-template-columns: 1.6rem 1fr; column-gap: .65rem; color: var(--soft); font-size: .875rem; }
   .steps li::before { content: counter(step); grid-row: span 2; width: 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: var(--primary-ink); font-weight: 600; font-size: .8rem; }
@@ -168,7 +170,7 @@
   footer { font-size: .75rem; color: var(--soft); text-align: center; padding: .75rem 0 1rem; }
   /* Sign-in screen: a ride from home to the hospital, right to left, on a 22 second loop. */
   #auth:not([hidden]) { flex: 1; display: flex; flex-direction: column; }
-  #scene { display: block; width: 100%; margin-top: auto; padding: 1.5rem 0 1rem; overflow: hidden; }
+  #scene { display: block; width: 100%; margin-top: auto; padding: .5rem 0 1rem; overflow: hidden; }
   #scene .cab { transform: translateX(85px); animation: cab 22s ease-in-out infinite; }
   #scene .scenery { animation: scenery 22s linear infinite; }
   #scene .world { animation: world 22s ease-in-out infinite; }
@@ -233,6 +235,11 @@
     <button class="primary" id="submit">Sign in</button>
     <button class="link" type="button" id="switch">Create a family account</button>
     </div>
+    <ul class="knows" aria-label="It gets to know them">
+      <li>Remembers their places</li>
+      <li>&ldquo;The doctor from last week&rdquo;</li>
+      <li>&ldquo;My knees hurt&rdquo; &rarr; suggests a clinic</li>
+    </ul>
     <svg id="scene" viewBox="0 0 360 118" role="img" aria-label="Grandparents call for a cab, get in, and ride to the hospital">
       <g transform="translate(360 0) scale(-1 1)">
       <g class="scenery">
