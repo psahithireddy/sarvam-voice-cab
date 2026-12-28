@@ -18,6 +18,10 @@ KEEP = 40  # messages of the call that are sent back each turn
 INTRO = "I am your cab booking service. "
 FIRST_QUESTION = "Would you like to book a cab to somewhere today?"
 SORRY = "Sorry, I did not understand. "
+# "Do it", said to "Should I book it?". The model often reads these as neither yes nor no.
+# Only the whole sentence counts, so "do it tomorrow" or "don't" never books.
+GO_AHEAD = {"book it", "cheyandi", "book cheyandi", "చేయండి", "చెయ్యండి", "చేసేయండి", "బుక్ చేయండి", "బుక్ చెయ్యండి",
+            "సరే చేయండి", "कर दो", "कर दीजिए", "बुक कर दो", "बुक करो", "बुक कर दीजिए"}
 NO_PICKUP = ("I could not find that pickup place. Where should the cab come? "
              "Tell me a well-known place near you, like a metro station or a hospital.")
 
@@ -44,6 +48,8 @@ Use the tools. Never invent a place, fare, distance or time: use only tool resul
 - They may not be at home. If they give another address, say where they are now or ask to change their
   address, that is the pickup for this ride only: find_place with slot "pickup", never as the destination.
 - When all four are set, call read_back. Never say a ride is booked: only the system can book.
+- If they want to book and the trip is known, call read_back so they can say yes. Never leave that to the family.
+- Use tell_family only when you are completely unable to work out what they need.
 - They may correct earlier answers, ask side questions or change their mind. Answer, then continue.
 - If you are unsure what they meant, ask. Do not guess.
 - "monna" (Telugu) means 1 to 5 days ago.
@@ -218,6 +224,15 @@ class Agent:
             if fits:
                 meaning["vehicle"] = fits[0]
         home = lambda m: bool(m) and norm(m.get("query")) in ("home", "my home")
+        if pending == "book":
+            if norm(said.replace("\u0964", " ")) in GO_AHEAD and answer != "no":
+                answer = "yes"
+            # Naming the place that was just read back ("yes, book it to Jadcherla") changes nothing.
+            for slot in ("drop", "pickup"):
+                mention, chosen = meaning.get(slot), d["slots"].get(slot, {}).get("id")
+                if mention and chosen and (home(mention) if chosen == "home" else
+                                           norm(mention.get("query")) == norm(self.store.places[chosen]["name"])):
+                    meaning.pop(slot)
         new_place = any(meaning.get(k) and not home(meaning[k]) for k in ("drop", "pickup"))
         cancel = meaning.get("cancel") or any(word in norm(said) for word in CANCEL_WORDS)
         wants = any(meaning.get(k) for k in ("drop", "pickup", "riders", "vehicle"))
@@ -412,6 +427,8 @@ class Agent:
             if name == "cancel_ride":
                 return self.cancel()
             if name == "tell_family":
+                if not self.state()["still_needed"]:  # nothing is uncertain: they can book it themselves
+                    return {"error": "The whole trip is known. Call read_back so they can say yes to booking."}
                 self.store.message(str(args["message"]))
                 return {"sent": True}
             return {"error": "no such tool"}

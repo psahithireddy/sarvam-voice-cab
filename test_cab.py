@@ -679,6 +679,34 @@ class Harness(Rules.__bases__[0]):
         self.assertIn("Your ride is booked", agent.hear("yes"))
         self.assertEqual(self.count("bookings"), 1)
 
+    def test_do_it_books_even_when_the_model_reads_no_answer(self):
+        agent, _ = self.to_read_back()
+        self.model.meaning = {}
+        self.assertIn("Your ride is booked", agent.hear("\u0c1a\u0c47\u0c2f\u0c02\u0c21\u0c3f."))
+
+    def test_do_it_later_does_not_book(self):
+        agent, _ = self.to_read_back()
+        self.model.meaning = {}
+        self.model.moves = ["All right."]
+        agent.hear("book it tomorrow")
+        self.assertEqual(self.count("bookings"), 0)
+
+    def test_a_yes_that_names_the_same_destination_books(self):
+        agent, _ = self.to_read_back()
+        name = self.store.places["rao"]["name"]
+        self.model.meaning = {"answer": "yes", "drop": {"query": name, "words": name}, "riders": 2}
+        self.assertIn("Your ride is booked", agent.hear("yes, book it to " + name))
+
+    def test_a_known_trip_is_never_handed_to_the_family(self):
+        agent, _ = self.to_read_back()
+        self.model.meaning = {}
+        self.model.moves = [[("tell_family", {"message": "Please book it for me."})], [("read_back", {})]]
+        self.assertIn("Should I book it?", agent.hear("please arrange it"))
+        sent = [m for m in self.model.seen[-1] if "Call read_back" in str(m.get("content"))]
+        self.assertTrue(sent)  # the model was told why, and no message went out
+        self.model.meaning = {"answer": "yes"}
+        self.assertIn("Your ride is booked", agent.hear("yes"))
+
     def test_a_yes_that_changes_something_does_not_book(self):
         agent, _ = self.to_read_back()
         self.model.meaning = {"answer": "yes", "riders": 3}
