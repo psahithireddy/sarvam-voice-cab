@@ -428,6 +428,17 @@ class PhoneLine(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_a_pin_on_the_map_sets_home_without_a_search(self):
+        def no_search(query, **extra):
+            raise AssertionError("searched")
+
+        pid = self.accounts.save_parent("reddy", dict(Families.AMMA, pin=[12.97, 77.64]), no_search)
+        self.assertEqual(self.accounts.parents("reddy")[0]["at"], [12.97, 77.64])
+        self.accounts.save_parent("reddy", dict(Families.AMMA, pid=pid, pin=[13.01, 77.6]), no_search)
+        self.assertEqual(self.accounts.parents("reddy")[0]["at"], [13.01, 77.6])
+        with self.assertRaisesRegex(ValueError, "inside India"):
+            self.accounts.save_parent("reddy", dict(Families.AMMA, pid=pid, pin=[51.5, 0]), no_search)
+
     def test_a_family_member_has_a_name(self):
         self.accounts.register("meera", "test-pass-3", " Meera ")
         self.assertEqual(self.accounts.overview("meera")["name"], "Meera")
@@ -456,6 +467,13 @@ class PhoneLine(unittest.TestCase):
         agent = next(iter(line.calls.values()))
         self.assertEqual(agent.d["slots"]["pickup"]["id"], "map-1")
         self.assertIn("Test Area", agent.store.places["home"]["address"])
+
+    def test_a_call_is_wrapped_up_after_five_minutes(self):
+        line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
+        self.model.moves = ["Where to?"]
+        line.hear(dict(call, said="hello"))
+        next(iter(line.calls.values())).opened -= 301
+        self.assertIn("five minutes", line.hear(dict(call, said="one more thing"))["say"])
 
     def test_words_that_make_no_sense_repeat_the_opening(self):
         line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}

@@ -159,6 +159,8 @@ to wake, and **forgets all accounts and parents** when it does. Use made-up deta
 
 ## Real phone calls (in progress)
 
+Set `CAB_PHONE_NUMBER` to show the number to signed-in families on the Call tab.
+
 The hosted app can answer calls too. Set `AGENT_TOKEN` in Render, and point the voice agent's `start` and
 `hear` tools at `/phone/start` and `/phone/hear`, sending it as a bearer token. Callers must have their
 number added on the same site. The server logs what callers say. Limits: 300 spoken turns a day, 80 per

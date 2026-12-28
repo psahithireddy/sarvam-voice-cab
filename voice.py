@@ -18,8 +18,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from agent import Agent, again
-from cab import Call, Sarvam, fare, ride_codes, say_to, search_map
-from family import Accounts, phone
+from cab import Call, Sarvam, env_key, fare, ride_codes, say_to, search_map
+from family import Accounts, find_home, phone
 from phone_api import MAX_BODY, Phone
 
 HERE = Path(__file__).parent
@@ -188,6 +188,9 @@ class Handler(BaseHTTPRequestHandler):
                     data = call.start() if self.path == "/start" else call.turn(body)
                 return self.reply(200, data)
             form = json.loads(body or b"{}")
+            if self.path == "/place":  # outside the lock: the map service can be slow
+                row = find_home(str(form.get("address", "")).strip()[:200])
+                return self.reply(200, {"at": [float(row["lat"]), float(row["lon"])], "found": row["display_name"]})
             with self.server.lock:
                 self.manage(signed, form)
         except ValueError as error:  # a message written to be shown
@@ -218,6 +221,9 @@ class Handler(BaseHTTPRequestHandler):
             print("Request failed:", type(error).__name__)
             self.reply(500, {"error": "Something went wrong."})
 
+    def overview(self, family):
+        return dict(self.server.accounts.overview(family), line=self.server.line)
+
     def manage(self, signed, form):
         accounts, family = self.server.accounts, signed["family"]
         if self.path == "/call":
@@ -236,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"events": accounts.events(family, form.get("pid"))})
         elif self.path != "/family":
             return self.send(404, b"{}")
-        self.reply(200, accounts.overview(family))
+        self.reply(200, self.overview(family))
 
     def incoming(self, signed, number):
         """Stands in for a phone line: recognise the parent by the number that is calling."""
@@ -269,15 +275,16 @@ class Handler(BaseHTTPRequestHandler):
         token = secrets.token_urlsafe(32)
         self.server.sessions.pop(self.token(), None)
         self.server.sessions[token] = {"family": family, "call": None, "lock": threading.Lock()}
-        self.reply(200, accounts.overview(family), cookie=token)
+        self.reply(200, self.overview(family), cookie=token)
 
 
-def serve(sarvam, accounts, port=PORT, public=None, allowance=None, token=None, phone_allowance=None):
+def serve(sarvam, accounts, port=PORT, public=None, allowance=None, token=None, phone_allowance=None, line=""):
     server = ThreadingHTTPServer(("0.0.0.0" if public else "127.0.0.1", port), Handler)
     server.sarvam, server.accounts, server.sessions = sarvam, accounts, {}
     server.public, server.allowance, server.lock = public, allowance, threading.RLock()
     # Real phone calls, sharing these accounts. Off unless the voice agent's secret is set.
     server.token, server.phone_allowance = token, phone_allowance
+    server.line = line  # the number to dial, shown to signed-in families; never kept in the code
     server.phone = Phone(sarvam, accounts) if token else None
     return server
 
@@ -290,7 +297,8 @@ def main():
     calls = public and Allowance(int(os.environ.get("CAB_PHONE_TURNS", 300)),
                                  int(os.environ.get("CAB_CALLER_TURNS", 80)))
     token = os.environ.get("AGENT_TOKEN") if public else None
-    server = serve(Voice(), Accounts(), port, public, allowance, token, calls)
+    server = serve(Voice(), Accounts(), port, public, allowance, token, calls,
+                   env_key("CAB_PHONE_NUMBER") or "")
     print("Open " + ("https://" + public if public else "http://localhost:%d" % port))
     server.serve_forever()
 

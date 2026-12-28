@@ -27,6 +27,8 @@ NAMES = {"te-IN": "Telugu", "hi-IN": "Hindi", "en-IN": "English", "ta-IN": "Tami
          "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "pa-IN": "Punjabi",
          "od-IN": "Odia"}
 HELLO = INTRO + FIRST_QUESTION
+CALL_SECONDS = 300  # calls cost credits, so a long one is wrapped up
+TIME_UP = "We have reached five minutes, so please end the call now. You can call again any time. Bye."
 UNKNOWN = "This number is not registered. Please ask your family to add it in the app."
 
 
@@ -76,6 +78,7 @@ class Phone:
         store.on_message = lambda body: self.accounts.notify(family, pid, body)
         self.accounts.notify(family, pid, "Called from {}.".format(phone(caller)))
         agent = self.calls[key] = Agent(self.sarvam, store, self.search)
+        agent.opened = time.monotonic()
         while len(self.calls) > 50:
             self.calls.pop(next(iter(self.calls)))
         return agent, True
@@ -105,6 +108,9 @@ class Phone:
         agent, new = self.open(form.get("caller"), form.get("call_id"))
         if not agent:
             return {"known": False, "say": UNKNOWN}
+        # Without a call ID one memory serves every call from this phone, so it cannot be timed.
+        if form.get("call_id") and time.monotonic() - agent.opened > CALL_SECONDS:
+            return {"known": True, "say": say_to(self.sarvam, TIME_UP, agent.store.language(), agent.store.name)}
         said = str(form.get("said") or "").strip()[:MAX_SAID]
         last = getattr(agent, "answered", None)  # (said, answer, when)
         if last and last[0] == said and time.monotonic() - last[2] < REPEAT_SECONDS:

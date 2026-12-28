@@ -33,6 +33,23 @@ def phone(number):
     return digits
 
 
+def check_address(address):
+    if len(re.findall(r"[^\s,]+", address)) < 2:
+        raise ValueError(VAGUE)
+
+
+def find_home(address, geocode=None):
+    """The map's best match for a home address. Raises ValueError with words fit to show."""
+    check_address(address)
+    for query in looser(address):
+        rows = (geocode or osm)(query, limit=1)
+        if rows:
+            if rows[0].get("addresstype") in TOO_WIDE:
+                raise ValueError(VAGUE)
+            return rows[0]
+    raise ValueError("Could not find that home address. Try the area and city, or place the pin yourself.")
+
+
 def phones(numbers):
     return list(dict.fromkeys(phone(n) for n in numbers or [] if str(n).strip()))
 
@@ -125,23 +142,20 @@ class Accounts:
             owner = self.run("SELECT pid FROM phones WHERE number=?", number)
             if owner and owner[0][0] != pid:
                 raise ValueError("{} is already registered.".format(number))
-        home = None
-        if not pid or address != self.home_address(pid):
-            if address and len(re.findall(r"[^\s,]+", address)) < 2:
-                raise ValueError(VAGUE)
-            rows = []
-            for query in looser(address) if address else []:
-                rows = (geocode or osm)(query, limit=1)
-                if rows:
-                    break
-            if not rows:
-                raise ValueError("Could not find that home address. Try the area and city.")
-            if rows[0].get("addresstype") in TOO_WIDE:
-                raise ValueError(VAGUE)
-            home = as_place(rows[0])
-            # Read back the words the family gave, not the map's long ward names.
+        home, pin = None, form.get("pin")
+        if pin:  # the family pointed at the spot on the map, which beats any search
+            lat, lon = float(pin[0]), float(pin[1])
+            if not (6 <= lat <= 38 and 68 <= lon <= 98):
+                raise ValueError("Put the home pin inside India.")
+            check_address(address)
+            home = {"lat": lat, "lon": lon, "found": "Pin placed by the family"}
+        elif not pid or address != self.home_address(pid):
+            row = find_home(address, geocode)
+            home = as_place(row)
+            home["found"] = row["display_name"]  # the family checks the map got it right
+        if home:  # read back the words the family gave, not the map's long ward names
             home.update(id="home", name="Home", category="home", address=address, landmark=where(address),
-                        found=rows[0]["display_name"])  # the family checks the map got it right
+                        nicknames=[])
 
         values = (name, str(form.get("relation", "")).strip(), str(form.get("notes", "")).strip())
         if pid:
