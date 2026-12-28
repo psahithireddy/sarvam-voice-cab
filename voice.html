@@ -72,6 +72,7 @@
   .facts { display: grid; gap: .35rem; margin: .5rem 0 0; }
   .facts p { display: flex; gap: .55rem; margin: 0; overflow-wrap: anywhere; }
   .facts svg { margin-top: .2rem; }
+  .facts .home { display: flex; gap: .55rem; justify-content: flex-start; text-align: left; background: none; border: 0; padding: 0; min-height: 0; font: inherit; color: inherit; overflow-wrap: anywhere; }
   .tabs { display: inline-flex; gap: .2rem; margin: .8rem 0 .2rem; background: var(--muted); border-radius: .55rem; padding: .2rem; }
   .tabs button { min-height: 1.8rem; padding: .1rem .8rem; font-size: .8rem; border: 0; background: none; box-shadow: none; color: var(--soft); }
   .tabs button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px #0000001f; }
@@ -605,11 +606,16 @@ function fill(overview) {
     const facts = el("div", "", card); facts.className = "facts";
     fact("phone", p.phones.join(", "), facts);
     fact("globe", languageName(p.language), facts);
-    fact("home", p.address, facts);
-    const spot = el("a", "See where the map put this home", facts);
-    spot.className = "track"; spot.target = "_blank"; spot.rel = "noopener"; spot.title = p.found;
-    spot.href = `https://www.openstreetmap.org/?mlat=${p.at[0]}&mlon=${p.at[1]}#map=15/${p.at[0]}/${p.at[1]}`;
-    if (p.found) el("small", `Map found: ${p.found}`, facts);
+    // Home stays tucked behind its icon; a tap shows the address.
+    const home = el("button", "", el("p", "", facts)); home.type = "button"; home.className = "home";
+    icon("home", home);
+    const where = el("span", "Home", home);
+    home.setAttribute("aria-expanded", "false");
+    home.onclick = () => {
+      const open = home.getAttribute("aria-expanded") === "false";
+      home.setAttribute("aria-expanded", open);
+      where.textContent = open ? p.address : "Home";
+    };
     if (p.notes) fact("note", p.notes, facts);
     drawNotify(p, card);
   });
