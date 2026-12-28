@@ -10,7 +10,7 @@ import re
 import uuid
 from collections import Counter
 
-from cab import (CANCEL_WORDS, DRAFT_MINUTES, MAX_MISSES, VEHICLES, Call, fare, label, norm,
+from cab import (CANCEL_WORDS, DRAFT_MINUTES, MAX_MISSES, VEHICLES, Call, fare, label, looser, norm,
                  resolve, ride_status, search_google, search_map, vehicle_said)
 
 MAX_STEPS = 6  # model calls in one turn, so it can never loop
@@ -18,6 +18,8 @@ KEEP = 40  # messages of the call that are sent back each turn
 INTRO = "I am your cab booking service. "
 FIRST_QUESTION = "Would you like to book a cab to somewhere today?"
 SORRY = "Sorry, I did not understand. "
+NO_PICKUP = ("I could not find that pickup place. Where should the cab come? "
+             "Tell me a well-known place near you, like a metro station or a hospital.")
 
 PROMPT = """You are on a phone call helping an elderly person book a cab. You see the whole call.
 Always reply in short, simple English, even though they speak another language (it is translated for them): one or two sentences, one question at a time.
@@ -37,7 +39,10 @@ Use the tools. Never invent a place, fare, distance or time: use only tool resul
 - Look up every new destination or pickup with find_place, then record what they agreed with set_trip.
 - find_place suggests one place at a time. Offer only that one, using its exact name.
 - Never swap a place they named for a similar one. If it is not found, say so.
-- Collect: destination, number of people, pickup (ask "Should we pick you up from your home?"), vehicle.
+- Collect: destination, number of people, pickup (ask "Should we pick you up from your home?", naming the
+  area in Home address), vehicle.
+- They may not be at home. If they give another address, say where they are now or ask to change their
+  address, that is the pickup for this ride only: find_place with slot "pickup", never as the destination.
 - When all four are set, call read_back. Never say a ride is booked: only the system can book.
 - They may correct earlier answers, ask side questions or change their mind. Answer, then continue.
 - If you are unsure what they meant, ask. Do not guess.
@@ -252,6 +257,10 @@ class Agent:
             guess = d["guess"]
             if answer == "yes":
                 self.helper().fill(guess["slot"], guess["queue"][0], guess["mention"])
+                held = d.pop("held", None)
+                if held and held["slot"] not in d["slots"]:
+                    d["guess"] = held
+                    return self.helper().ask_guess()
                 # Ask the next thing from code, or the model may search for the same place again.
                 return self.next_step()
             else:
@@ -428,13 +437,22 @@ class Agent:
             ids = self.keep(search_google(query, self.store.point("home")))
         if not ids:
             ids = self.helper().look_up(dict(mention, query=query, words=words or query))
+        if not ids and slot == "pickup":  # a building may be missing from the map, its area rarely is
+            for wider in looser(query)[1:]:
+                ids = self.helper().look_up(dict(mention, query=wider, words=wider, name=None))
+                if ids:
+                    break
         if not ids:
             self.d["misses"] += 1
             if self.d["misses"] >= MAX_MISSES:
                 self.store.message("Needs help choosing a place for a ride.")
                 return {"certainty": "not_found", "note": "Their family has been asked to help. Tell them."}
+            if slot == "pickup":  # said by code, so it stays about the pickup
+                return NO_PICKUP
             return {"certainty": "not_found"}
         # Not certain: the code asks about one place at a time, best first.
+        if self.d["guess"] and self.d["guess"]["slot"] != slot:
+            self.d["held"] = self.d["guess"]  # ask about that one again afterwards
         self.d["guess"], self.d["misses"] = {"slot": slot, "queue": ids[:3], "mention": mention}, 0
         self.d["slots"].pop(slot, None)
         self.suggested = ids[0]

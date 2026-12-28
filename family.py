@@ -11,9 +11,11 @@ import re
 import sqlite3
 from pathlib import Path
 
-from cab import HERE, LANGUAGES, Store, as_place, osm, rides, where
+from cab import HERE, LANGUAGES, Store, as_place, looser, osm, rides, where
 
 ID_PATTERN = r"[a-z0-9_-]{3,30}"
+TOO_WIDE = ("city", "state", "state_district", "county", "country")  # map results that are not an address
+VAGUE = "Add the area and city to the home address, for example Indiranagar, Bengaluru. A city alone is too vague."
 
 
 def phone(number):
@@ -28,21 +30,6 @@ def phone(number):
     if not 10 <= len(digits) <= 15:
         raise ValueError("Phone numbers need 10 to 15 digits: {}".format(number))
     return digits
-
-
-def looser(address):
-    """The address, then with its most exact parts (flat, building, pincode) trimmed off.
-
-    OpenStreetMap often lacks those. At least two parts stay, so a bare city never counts.
-    """
-    address = " ".join(re.sub(r"\b\d{3} ?\d{3}\b", " ", address).split()).strip(" ,-")
-    parts = [p.strip() for p in address.split(",") if p.strip()]
-    if len(parts) < 2:
-        parts, joiner = address.split(), " "
-    else:
-        joiner = ", "
-    tries = [joiner.join(parts[i:]) for i in range(max(len(parts) - 1, 1))]
-    return tries[:1] + tries[1:][-4:]  # the free service is slow, so only a few tries
 
 
 def phones(numbers):
@@ -134,6 +121,8 @@ class Accounts:
                 raise ValueError("{} is already registered.".format(number))
         home = None
         if not pid or address != self.home_address(pid):
+            if address and len(re.findall(r"[^\s,]+", address)) < 2:
+                raise ValueError(VAGUE)
             rows = []
             for query in looser(address) if address else []:
                 rows = (geocode or osm)(query, limit=1)
@@ -141,9 +130,12 @@ class Accounts:
                     break
             if not rows:
                 raise ValueError("Could not find that home address. Try the area and city.")
+            if rows[0].get("addresstype") in TOO_WIDE:
+                raise ValueError(VAGUE)
             home = as_place(rows[0])
             # Read back the words the family gave, not the map's long ward names.
-            home.update(id="home", name="Home", category="home", address=address, landmark=where(address))
+            home.update(id="home", name="Home", category="home", address=address, landmark=where(address),
+                        found=rows[0]["display_name"])  # the family checks the map got it right
 
         values = (name, str(form.get("relation", "")).strip(), str(form.get("notes", "")).strip())
         if pid:
@@ -179,7 +171,8 @@ class Accounts:
         for pid, name, relation, notes in self.run(
                 "SELECT pid, name, relation, notes FROM parents WHERE family=? ORDER BY name", family):
             store = self.store(pid)
-            found.append({"pid": pid, "name": name, "relation": relation, "notes": notes,
+            home = store.places["home"]
+            found.append({"found": home.get("found", ""), "at": [home["lat"], home["lon"]], "pid": pid, "name": name, "relation": relation, "notes": notes,
                           "language": store.language(), "address": store.places["home"]["address"],
                           "phones": [n for (n,) in self.run("SELECT number FROM phones WHERE pid=?", pid)]})
             store.db.close()

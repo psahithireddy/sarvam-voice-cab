@@ -547,6 +547,10 @@ function fill(overview) {
     fact("phone", p.phones.join(", "), facts);
     fact("globe", languageName(p.language), facts);
     fact("home", p.address, facts);
+    const spot = el("a", "See where the map put this home", facts);
+    spot.className = "track"; spot.target = "_blank"; spot.rel = "noopener"; spot.title = p.found;
+    spot.href = `https://www.openstreetmap.org/?mlat=${p.at[0]}&mlon=${p.at[1]}#map=15/${p.at[0]}/${p.at[1]}`;
+    if (p.found) el("small", `Map found: ${p.found}`, facts);
     if (p.notes) fact("note", p.notes, facts);
     drawNotify(p, card);
   });

@@ -399,6 +399,24 @@ class PhoneLine(unittest.TestCase):
         self.model.meaning = {}
         self.assertNotIn("already have a ride", line.hear(dict(later, said="hello"))["say"])
 
+    def test_a_city_alone_is_not_a_home_address(self):
+        for address in ("Bengaluru", "banglore", "Bengaluru, Karnataka"):
+            row = lambda a, **kw: [dict(geocode(a)[0], addresstype="city")]
+            with self.assertRaisesRegex(ValueError, "too vague"):
+                self.accounts.save_parent("reddy", dict(Families.AMMA, address=address), row)
+
+    def test_a_pickup_elsewhere_is_for_this_ride_only(self):
+        line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
+        self.model.moves = [[("find_place", {"slot": "pickup", "query": "Test Clinic", "words": "clinic", "name": "Test"})],
+                            "Are you there?"]
+        line.hear(dict(call, said="I am at the clinic"))
+        self.model.meaning = {"answer": "yes"}
+        self.model.moves = ["Where to?"]
+        line.hear(dict(call, said="yes"))
+        agent = next(iter(line.calls.values()))
+        self.assertEqual(agent.d["slots"]["pickup"]["id"], "map-1")
+        self.assertIn("Test Area", agent.store.places["home"]["address"])
+
     def test_words_that_make_no_sense_repeat_the_opening(self):
         line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
         self.model.meaning = {"unclear": True}

@@ -62,6 +62,21 @@ def osm(query, **extra):
 osm.last, osm.lock = 0.0, threading.Lock()
 
 
+def looser(address):
+    """The address, then with its most exact parts (flat, building, pincode) trimmed off.
+
+    OpenStreetMap often lacks those. At least two parts stay, so a bare city never counts.
+    """
+    address = " ".join(re.sub(r"\b\d{3} ?\d{3}\b", " ", address).split()).strip(" ,-")
+    parts = [p.strip() for p in address.split(",") if p.strip()]
+    if len(parts) < 2:
+        parts, joiner = address.split(), " "
+    else:
+        joiner = ", "
+    tries = [joiner.join(parts[i:]) for i in range(max(len(parts) - 1, 1))]
+    return tries[:1] + tries[1:][-4:]  # the free service is slow, so only a few tries
+
+
 def as_place(row):
     parts = [x.strip() for x in row["display_name"].split(",")]
     return {"id": "map-{}".format(row["place_id"]), "name": parts[0], "category": row.get("type", ""),
@@ -629,6 +644,7 @@ Rules:
 - drop: wherever they want to go. Any sentence naming or describing a destination MUST have a drop.
 - pickup: where to pick them up from ("... nundi", "... se", "from ..."). If the question asked where to pick them up, the place they name is the pickup.
 - If they mean their own home ("intiki", "ghar se"), query is "home".
+- If they give a different address, or say where they are now ("I am at...", "set my address to..."), that is the pickup and query is that place, never "home".
 - name: the proper name of a particular place or person in it, always written in English letters ("KIMS", "Apollo", "Rao"). null for a type or description such as "hospital", "BP doctor" or "eye doctor".
 - If they say "not X, Y", the drop is Y.
 - query: what to type into an English map search, such as "eye hospital", "temple", "KIMS Hospital", "Charminar".
