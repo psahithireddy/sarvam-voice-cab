@@ -7,6 +7,7 @@ RENDER_EXTERNAL_HOSTNAME; elsewhere use CAB_PUBLIC_HOST). Then it listens for th
 internet, marks the sign-in cookie HTTPS-only and caps how much Sarvam is used a day.
 """
 import datetime as dt
+import hmac
 import json
 import os
 import re
@@ -19,9 +20,11 @@ from pathlib import Path
 from agent import Agent, again
 from cab import Call, Sarvam, fare, ride_codes, say_to, search_map
 from family import Accounts, phone
+from phone_api import MAX_BODY, Phone
 
 HERE = Path(__file__).parent
 PORT = 8000
+BUSY = "Today's limit for calls is used up. Please try again tomorrow."
 MAX_AUDIO = 2_000_000  # about a minute of 16 kHz mono WAV
 
 
@@ -158,6 +161,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
+        if self.path in ("/phone/start", "/phone/hear"):
+            return self.phone_call(size)
         # The custom header stops other websites from posting to this server.
         if not self.known_host() or self.headers.get("X-Cab") != "1" or not 0 <= size <= MAX_AUDIO:
             return self.send(403, b"{}")
@@ -190,6 +195,28 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as error:
             print("Request failed:", type(error).__name__)
             self.send(500, b"{}")
+
+    def phone_call(self, size):
+        """What the voice agent asks during a real call. Its secret stands in for a sign-in."""
+        server = self.server
+        given = self.headers.get("Authorization", "").encode()
+        if not (server.phone and self.known_host()
+                and hmac.compare_digest(given, "Bearer {}".format(server.token).encode())):
+            return self.reply(401, {"error": "Not allowed."})
+        if not 0 < size <= MAX_BODY:
+            return self.reply(400, {"error": "Bad request."})
+        try:
+            form = json.loads(self.rfile.read(size))
+            if self.path == "/phone/start":
+                return self.reply(200, server.phone.start(form))
+            if server.phone_allowance and not server.phone_allowance.take(str(form.get("caller"))):
+                return self.reply(200, {"known": True, "say": BUSY})
+            self.reply(200, server.phone.hear(form))
+        except (KeyError, ValueError, TypeError, AttributeError):
+            self.reply(400, {"error": "Bad request."})
+        except Exception as error:
+            print("Request failed:", type(error).__name__)
+            self.reply(500, {"error": "Something went wrong."})
 
     def manage(self, signed, form):
         accounts, family = self.server.accounts, signed["family"]
@@ -242,10 +269,13 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, accounts.overview(family), cookie=token)
 
 
-def serve(sarvam, accounts, port=PORT, public=None, allowance=None):
+def serve(sarvam, accounts, port=PORT, public=None, allowance=None, token=None, phone_allowance=None):
     server = ThreadingHTTPServer(("0.0.0.0" if public else "127.0.0.1", port), Handler)
     server.sarvam, server.accounts, server.sessions = sarvam, accounts, {}
     server.public, server.allowance, server.lock = public, allowance, threading.RLock()
+    # Real phone calls, sharing these accounts. Off unless the voice agent's secret is set.
+    server.token, server.phone_allowance = token, phone_allowance
+    server.phone = Phone(sarvam, accounts) if token else None
     return server
 
 
@@ -254,7 +284,10 @@ def main():
     port = int(os.environ.get("PORT", PORT))
     allowance = public and Allowance(int(os.environ.get("CAB_DAILY_TURNS", 200)),
                                      int(os.environ.get("CAB_FAMILY_TURNS", 50)))
-    server = serve(Voice(), Accounts(), port, public, allowance)
+    calls = public and Allowance(int(os.environ.get("CAB_PHONE_TURNS", 300)),
+                                 int(os.environ.get("CAB_CALLER_TURNS", 80)))
+    token = os.environ.get("AGENT_TOKEN") if public else None
+    server = serve(Voice(), Accounts(), port, public, allowance, token, calls)
     print("Open " + ("https://" + public if public else "http://localhost:%d" % port))
     server.serve_forever()
 

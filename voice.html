@@ -157,7 +157,7 @@
     </div>
   </header>
 
-  <form id="auth">
+  <form id="auth" hidden>
     <div class="hero">
       <h2>Book a cab by just talking</h2>
       <p>For parents who would rather call than use an app.<br>తెలుగు · हिन्दी · தமிழ் · ಕನ್ನಡ · English and more</p>
@@ -377,6 +377,7 @@ function tab(name) {
   $("tabCall").toggleAttribute("aria-current", false);
   $("tabFamily").toggleAttribute("aria-current", false);
   $(name === "call" ? "tabCall" : "tabFamily").setAttribute("aria-current", "page");
+  sessionStorage.setItem("tab", name);  // a refresh comes back to the same tab
   $("status").textContent = "";
 }
 
@@ -784,5 +785,12 @@ $("talk").onclick = () => {
 $("again").onclick = () => { if (player) { player.currentTime = 0; player.play().catch(() => {}); } };
 $("call").onclick = () => { hangUp(); send("/start"); };
 setState("idle");
+
+// The sign-in cookie outlives a refresh, so ask who we are before showing the form.
+const lastTab = sessionStorage.getItem("tab");
+post("/family", "{}").then(overview => {
+  show(overview);
+  if (lastTab === "family") tab("family");
+}).catch(() => { $("auth").hidden = false; });
 </script>
 </html>

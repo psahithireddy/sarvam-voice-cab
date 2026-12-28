@@ -159,6 +159,11 @@ to wake, and **forgets all accounts and parents** when it does. Use made-up deta
 
 ## Real phone calls (in progress)
 
+The hosted app can answer calls too. Set `AGENT_TOKEN` in Render, and point the voice agent's `start` and
+`hear` tools at `/phone/start` and `/phone/hear`, sending it as a bearer token. Callers must have their
+number added on the same site. The server logs what callers say. Limits: 300 spoken turns a day, 80 per
+caller (`CAB_PHONE_TURNS`, `CAB_CALLER_TURNS`).
+
 A parent can ring a real number. As the call starts, the Sarvam voice agent asks `/start` for a
 greeting in the caller's language, picked by their number. It then hears them and speaks, and `phone_api.py`
 runs each turn through the same harness as the web app (see the diagram above).

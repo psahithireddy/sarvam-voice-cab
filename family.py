@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 from pathlib import Path
 
 from cab import HERE, LANGUAGES, Store, as_place, looser, osm, rides, where
@@ -39,6 +40,7 @@ def phones(numbers):
 class Accounts:
     def __init__(self, folder=HERE):
         self.folder = Path(folder)
+        self.writing = threading.RLock()  # the web page and phone calls share this connection
         self.db = sqlite3.connect(str(self.folder / "accounts.db"), check_same_thread=False)
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, salt BLOB, hash BLOB);
@@ -58,8 +60,9 @@ class Accounts:
         self.db.commit()
 
     def run(self, sql, *args):
-        rows = self.db.execute(sql, args).fetchall()
-        self.db.commit()
+        with self.writing:
+            rows = self.db.execute(sql, args).fetchall()
+            self.db.commit()
         return rows
 
     # --- sign-in ---

@@ -399,6 +399,35 @@ class PhoneLine(unittest.TestCase):
         self.model.meaning = {}
         self.assertNotIn("already have a ride", line.hear(dict(later, said="hello"))["say"])
 
+    def test_the_public_app_also_answers_phone_calls(self):
+        class Fake:
+            def say(self, english, language):
+                return english
+
+        self.accounts.save_parent("reddy", self.AMMA if hasattr(self, "AMMA") else Families.AMMA, geocode)
+        server = serve(Fake(), self.accounts, 0, token="secret", phone_allowance=Allowance(1, 1))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def post(path, token):
+            request = urllib.request.Request(
+                "http://127.0.0.1:%d/phone/%s" % (server.server_address[1], path),
+                data=json.dumps({"caller": "9000000001", "call_id": "c", "said": ""}).encode(),
+                headers={"Authorization": "Bearer " + token})
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return response.status, json.load(response)
+            except urllib.error.HTTPError as error:
+                return error.code, json.load(error)
+
+        try:
+            self.assertEqual(post("start", "wrong")[0], 401)
+            self.assertIn("Namaste Amma", post("start", "secret")[1]["greeting"])
+            server.phone_allowance.take("someone")  # use up the day
+            self.assertIn("limit", post("hear", "secret")[1]["say"])
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_a_name_is_never_translated(self):
         class Translator:
             def say(self, english, language):
