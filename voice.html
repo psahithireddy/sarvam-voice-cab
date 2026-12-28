@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cab by voice (mock rides)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2048%2048%22%3E%3Cpath%20fill%3D%22%230f766e%22%20d%3D%22M24%203C12%203%203%2011%203%2021c0%205.5%202.800%2010.400%207.200%2013.700L8%2045l11-6.200c1.600.3%203.300.5%205%20.5%2012%200%2021-8%2021-18.300S36%203%2024%203z%22/%3E%3Cpath%20fill%3D%22%23fbbf24%22%20d%3D%22M17%2013.500h14l3.600%207.500c2%20.5%203.400%202%203.400%204v5.500h-4a3.8%203.8%200%200%201-7.6%200h-4.8a3.8%203.8%200%200%201-7.6%200h-4V25c0-2%201.400-3.500%203.400-4z%22/%3E%3Cpath%20fill%3D%22%230f766e%22%20d%3D%22M18.800%2016h4.4v5h-6.8zm6.400%200h4.4l2.400%205h-6.8z%22/%3E%3Crect%20x%3D%2220.500%22%20y%3D%229.500%22%20width%3D%227%22%20height%3D%223%22%20rx%3D%221%22%20fill%3D%22%23fbbf24%22/%3E%3Ccircle%20cx%3D%2218.200%22%20cy%3D%2230.500%22%20r%3D%222.3%22%20fill%3D%22%23fff%22/%3E%3Ccircle%20cx%3D%2229.800%22%20cy%3D%2230.500%22%20r%3D%222.3%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E">
 <style>
   /* Look borrowed from shadcn/ui (MIT): neutral surfaces, thin borders, small radius, ring on focus. */
   :root { color-scheme: light dark;
@@ -20,7 +21,8 @@
 
   header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .9rem 0; }
   h1 { margin: 0; font-size: 1.05rem; font-weight: 600; letter-spacing: -.01em; display: flex; align-items: center; gap: .5rem; white-space: nowrap; }
-  h1 span.mark { background: var(--primary); color: var(--primary-ink); border-radius: .5rem; width: 2rem; height: 2rem; display: grid; place-items: center; font-size: 1.15rem; }
+  h1 span.mark, h1 span.mark svg { width: 2.25rem; height: 2.25rem; display: block; }
+  .avatar svg { width: 100%; height: 100%; display: block; border-radius: 50%; }
   header .right { display: flex; align-items: center; gap: .4rem; }
   .badge { font-size: .75rem; font-weight: 500; background: var(--muted); border-radius: 99px; padding: .15rem .6rem; white-space: nowrap; }
 
@@ -141,6 +143,8 @@
   #pickMap { position: relative; height: 12rem; margin-top: .6rem; overflow: hidden; border-radius: .5rem; border: 1px solid var(--line); background: #e5e3df; cursor: crosshair; }
   #pickMap img { position: absolute; width: 256px; height: 256px; max-width: none; pointer-events: none; }
   #pickMap i { position: absolute; left: 50%; top: 50%; width: 1.1rem; height: 1.1rem; margin: -.55rem 0 0 -.55rem; border-radius: 50%; background: #dc2626; border: 3px solid #fff; box-shadow: 0 1px 5px #0008; pointer-events: none; }
+  .zoom[hidden] { display: none; }
+  #suggest button { width: 100%; justify-content: flex-start; text-align: left; margin-top: .25rem; font-size: .875rem; font-weight: 400; }
   .zoom { display: flex; gap: .4rem; justify-content: flex-end; margin: .4rem 0; }
   #line { margin: .8rem 0; font-size: .875rem; color: var(--soft); text-align: center; }
   dialog .row { justify-content: flex-end; margin-top: 1.1rem; }
@@ -158,7 +162,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" hidden><symbol id="i-car" viewBox="0 0 24 24"><path d="M19 17h2a1 1 0 0 0 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.700 10.600 16 10 16 10s-1.3-1.4-2.200-2.300c-.5-.4-1.100-.7-1.800-.7H5c-.6 0-1.100.4-1.400.9l-1.400 2.900A4 4 0 0 0 2 12v4a1 1 0 0 0 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.200 2 19.800 19.800 0 0 1-8.600-3.100 19.500 19.500 0 0 1-6-6A19.800 19.800 0 0 1 2.100 4.200 2 2 0 0 1 4.100 2h3a2 2 0 0 1 2 1.700c.1 1 .4 1.900.7 2.800a2 2 0 0 1-.4 2.100L8.100 9.900a16 16 0 0 0 6 6l1.300-1.300a2 2 0 0 1 2.100-.4c.9.3 1.800.6 2.800.7a2 2 0 0 1 1.700 2z"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/></symbol><symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM15.500 8.500a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></symbol><symbol id="i-redo" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.700L3 8M3 3v5h5"/></symbol><symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5zM15 5l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20"/></symbol><symbol id="i-note" viewBox="0 0 24 24"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8z"/><path d="M15 3v6h6M7 13h8M7 17h6"/></symbol></svg>
 <div class="page">
   <header>
-    <h1><span class="mark"><svg class="i" aria-hidden="true"><use href="#i-car"/></svg></span>Cab by voice</h1>
+    <h1><span class="mark"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0f766e" d="M24 3C12 3 3 11 3 21c0 5.5 2.800 10.400 7.200 13.700L8 45l11-6.200c1.600.3 3.300.5 5 .5 12 0 21-8 21-18.300S36 3 24 3z"/><path fill="#fbbf24" d="M17 13.500h14l3.600 7.500c2 .5 3.400 2 3.400 4v5.500h-4a3.8 3.8 0 0 1-7.6 0h-4.8a3.8 3.8 0 0 1-7.6 0h-4V25c0-2 1.400-3.500 3.400-4z"/><path fill="#0f766e" d="M18.800 16h4.4v5h-6.8zm6.400 0h4.4l2.400 5h-6.8z"/><rect x="20.500" y="9.500" width="7" height="3" rx="1" fill="#fbbf24"/><circle cx="18.200" cy="30.500" r="2.3" fill="#fff"/><circle cx="29.800" cy="30.500" r="2.3" fill="#fff"/></svg></span>Cab by voice</h1>
     <div class="right">
       <span class="badge">Demo<span> · mock rides</span></span>
       <button id="out" class="ghost" type="button" aria-label="Sign out" title="Sign out" hidden><svg class="i" aria-hidden="true"><use href="#i-out"/></svg></button>
@@ -252,11 +256,12 @@
         </select>
       </label>
       <label>Home address <input id="address" placeholder="Area, city" required></label>
+      <div id="suggest"></div>
       <button id="findHome" class="small" type="button">Find on map</button>
       <div id="picker" hidden>
         <div id="pickMap" role="application" aria-label="Map. Tap to move the home pin."></div>
         <div class="zoom"><button type="button" class="small" id="zoomOut" aria-label="Zoom out">−</button><button type="button" class="small" id="zoomIn" aria-label="Zoom in">+</button></div>
-        <p id="pinHint">Tap the map to move the pin to their home. © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></p>
+        <p id="pinHint">Tap the map to move the pin to their home. <span id="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></span></p>
       </div>
       <label>Notes for the family <textarea id="notes" rows="2" placeholder="Needs help with stairs, usual doctor…"></textarea></label>
       <p class="error" role="alert"></p>
@@ -288,14 +293,14 @@
 const $ = id => document.getElementById(id);
 // Button words for the person speaking. Other languages see English.
 const WORDS = {
-  "en-IN": { booked: "Ride booked", start: "Start", talk: "Tap to talk", stop: "Tap to stop", again: "Hear again", restart: "New call",
-             listening: "Listening…", thinking: "One moment…", mic: "Please allow the microphone.",
+  "en-IN": { ready: "Your turn. Tap the button, then speak.", booked: "Ride booked", start: "Start", talk: "Tap to talk", stop: "Tap to send", again: "Hear again", restart: "New call",
+             listening: "Speak now. I will reply when you pause.", thinking: "One moment…", mic: "Please allow the microphone.",
              done: "Done. Tap to cancel or book another.", hint: "Tap the big button to begin." },
-  "te-IN": { booked: "రైడ్ బుక్ అయింది", start: "మొదలుపెట్టండి", talk: "మాట్లాడండి", stop: "ఆపండి", again: "మళ్ళీ వినండి", restart: "కొత్త కాల్",
-             listening: "వింటున్నాను…", thinking: "ఒక్క క్షణం…", mic: "మైక్రోఫోన్‌ను అనుమతించండి.",
+  "te-IN": { ready: "మీ వంతు. బటన్ నొక్కి మాట్లాడండి.", booked: "రైడ్ బుక్ అయింది", start: "మొదలుపెట్టండి", talk: "మాట్లాడండి", stop: "పంపండి", again: "మళ్ళీ వినండి", restart: "కొత్త కాల్",
+             listening: "మాట్లాడండి. మీరు ఆగగానే జవాబిస్తాను.", thinking: "ఒక్క క్షణం…", mic: "మైక్రోఫోన్‌ను అనుమతించండి.",
              done: "పూర్తయింది. రద్దు చేయాలన్నా, మరొకటి బుక్ చేయాలన్నా నొక్కండి.", hint: "మొదలుపెట్టడానికి పెద్ద బటన్ నొక్కండి." },
-  "hi-IN": { booked: "सवारी बुक हो गई", start: "शुरू करें", talk: "बोलिए", stop: "रोकिए", again: "फिर सुनें", restart: "नई कॉल",
-             listening: "सुन रहे हैं…", thinking: "एक क्षण…", mic: "कृपया माइक्रोफ़ोन की अनुमति दें।",
+  "hi-IN": { ready: "आपकी बारी। बटन दबाकर बोलिए।", booked: "सवारी बुक हो गई", start: "शुरू करें", talk: "बोलिए", stop: "भेजें", again: "फिर सुनें", restart: "नई कॉल",
+             listening: "अब बोलिए। आपके रुकते ही जवाब मिलेगा।", thinking: "एक क्षण…", mic: "कृपया माइक्रोफ़ोन की अनुमति दें।",
              done: "हो गया। रद्द करने या दूसरी बुकिंग के लिए दबाएँ।", hint: "शुरू करने के लिए बड़ा बटन दबाएँ।" },
 };
 let words = WORDS["en-IN"], state = "idle", recorder, player, timer, creating = false, call = 0;
@@ -308,7 +313,7 @@ function setState(next, status = "") {
   $("talk").classList.toggle("rec", next === "rec");
   $("talkText").textContent = next === "idle" ? words.start : next === "rec" ? words.stop : words.talk;
   $("more").hidden = next !== "ready";
-  $("status").textContent = next === "rec" ? words.listening : next === "busy" ? words.thinking : status;
+  $("status").textContent = next === "rec" ? words.listening : next === "busy" ? words.thinking : status || (next === "ready" ? words.ready : "");
 }
 
 // Stop sound and recording, and ignore any reply still on its way.
@@ -389,6 +394,7 @@ function show(overview) {
   if (!overview) return;
   $("hello").textContent = overview.name ? `Hello, ${overview.name}` : "";
   drawLine(overview.line);
+  loadGoogle(overview.maps);
   fill(overview);
   tab(overview.parents.length ? "call" : "family");
   // New notifications appear without reloading. The forms are left alone.
@@ -513,10 +519,32 @@ function languageName(code) {
   return option ? option.textContent : code;
 }
 
-// A round initial, a name and one line under it.
+// A little drawing for each parent, made here from their relation and name. No photos, nothing uploaded.
+function portrait(p, box) {
+  const about = `${p.relation} ${p.name}`.toLowerCase();
+  const woman = /\b(mother|mom|mum|mummy|amma|maa|grandma|grandmother|nani|nanamma|ammamma|dadi|aunt|atta)\b/.test(about);
+  const man = /\b(father|dad|daddy|nanna|appa|papa|grandpa|grandfather|nana|thatha|tatayya|dada|uncle)\b/.test(about);
+  const seed = [...p.name].reduce((hash, c) => (hash * 31 + c.codePointAt(0)) % 100003, 0);
+  const pick = list => list[seed % list.length];
+  const back = pick(["#99f6e4", "#fde68a", "#c7d2fe", "#fbcfe8", "#bbf7d0"]);
+  const cloth = pick(["#be185d", "#1d4ed8", "#7c3aed", "#b45309", "#047857"]);
+  const skin = pick(["#c68642", "#b97a4a", "#d59a6a"]), hair = woman ? "#6b7280" : "#9ca3af";
+  // only fixed shapes and colours go into the markup, never anything the family typed
+  box.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" fill="${back}"/>`
+    + (woman ? `<circle cx="32" cy="11" r="8" fill="${hair}"/>` : "")
+    + `<path d="M10 64c1-13 10-19 22-19s21 6 22 19z" fill="${cloth}"/><circle cx="32" cy="29" r="16" fill="${skin}"/>`
+    + (woman ? `<path d="M16 29c0-22 32-22 32 0-6-2-12-7-16-12-4 5-10 10-16 12z" fill="${hair}"/><circle cx="32" cy="23" r="1.6" fill="#dc2626"/>`
+             : `<path d="M16 27c0-19 32-19 32 0-3-7-9-9-16-9s-13 2-16 9z" fill="${hair}"/>`)
+    + `<g fill="none" stroke="#1f2937" stroke-width="1.3"><circle cx="25.5" cy="30" r="4.5"/><circle cx="38.5" cy="30" r="4.5"/><path d="M30 30h4"/></g>`
+    + (man ? `<path d="M24 39c3-4 6-3 8-1.5 2-1.5 5-2.5 8 1.5-4 2-6 1-8 0-2 1-4 2-8 0z" fill="#4b5563"/>` : "")
+    + `<path d="M27 ${man ? 42.5 : 38}q5 3.5 10 0" fill="none" stroke="#7c2d12" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+}
+
+// A portrait, a name and one line under it.
 function person(p, line, parent) {
   parent.classList.add("who");
-  el("span", p.name.slice(0, 1), parent).className = "avatar";
+  const face = el("span", "", parent); face.className = "avatar";
+  portrait(p, face);
   const text = el("span", "", parent);
   el("b", p.name, text); el("small", line, text);
 }
@@ -613,9 +641,95 @@ function filterParents() {
 // The home pin: always in the middle of the little map. `picked` is true once it should be saved.
 let spot = null, zoom = 16, picked = false;
 
+// The pin was moved by hand.
+function movePin(at) {
+  spot = at; picked = placed = true; search++;
+  drawPicker();
+  nameSpot();
+}
+
+// Google's map and suggestions when the server has a key for them. Without one, or if Google
+// refuses it, the OpenStreetMap picker below does the job.
+let gmap, gpin, places, loading = false;
+
+function loadGoogle(key) {
+  if (!key || loading) return;
+  loading = true;
+  window.gm_authFailure = () => { gmap = places = null; $("pickMap").textContent = ""; $("suggest").textContent = ""; osmControls(true); drawPicker(); };
+  window.mapsReady = async () => {
+    const [{ Map }, { Marker }, lib] = await Promise.all(["maps", "marker", "places"].map(n => google.maps.importLibrary(n)));
+    // A key without billing still loads, then shows an error box over the map. Ask once before
+    // switching to Google; if it refuses, stay with OpenStreetMap.
+    try { await lib.AutocompleteSuggestion.fetchAutocompleteSuggestions({ input: "Hyderabad" }); }
+    catch (e) { console.warn("Google Maps refused the key:", e.message); return; }
+    $("pickMap").textContent = "";
+    gmap = new Map($("pickMap"), { center: { lat: 17.385, lng: 78.4867 }, zoom: 11, mapTypeControl: false,
+                                   streetViewControl: false, fullscreenControl: false, gestureHandling: "greedy", clickableIcons: false });
+    gpin = new Marker({ map: gmap, draggable: true });
+    const moved = e => movePin([e.latLng.lat(), e.latLng.lng()]);
+    gmap.addListener("click", moved); gpin.addListener("dragend", moved);
+    places = lib;
+    osmControls(false);
+    drawPicker();
+  };
+  const script = el("script", "", document.head);
+  script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&loading=async&callback=mapsReady&region=IN`;
+}
+
+function osmControls(shown) {
+  $("zoomIn").parentElement.hidden = !shown;
+  $("credit").hidden = !shown;
+}
+
+// Google's suggestions for what has been typed so far.
+let typing, session, chosen;
+function suggest() {
+  clearTimeout(typing);
+  const words = $("address").value.trim();
+  if (!places || words.length < 3) return void ($("suggest").textContent = "");
+  typing = setTimeout(async () => {
+    session = session || new places.AutocompleteSessionToken();
+    let found = [];
+    try {
+      ({ suggestions: found } = await places.AutocompleteSuggestion.fetchAutocompleteSuggestions(
+        { input: words, includedRegionCodes: ["in"], sessionToken: session }));
+    } catch (e) { console.warn("No suggestions:", e.message); }
+    if (words !== $("address").value.trim()) return;
+    $("suggest").textContent = "";
+    found.slice(0, 5).forEach(({ placePrediction }) => {
+      const row = el("button", placePrediction.text.toString(), $("suggest"));
+      row.type = "button";
+      row.onmousedown = e => e.preventDefault();  // keeps the box from searching the half-typed words
+      row.onclick = () => choose(placePrediction);
+    });
+  }, 300);
+}
+
+async function choose(prediction) {
+  const asked = ++search, place = prediction.toPlace();
+  $("suggest").textContent = "";
+  await place.fetchFields({ fields: ["location"] });
+  session = null;
+  if (asked !== search) return;
+  // The words the family picked, short enough to be read aloud.
+  const parts = prediction.text.toString().split(",").map(x => x.trim()).filter(x => x && x !== "India");
+  chosen = $("address").value = parts.slice(0, 3).join(", ");
+  $("parentForm").querySelector(".error").textContent = "";
+  spot = [place.location.lat(), place.location.lng()]; zoom = 17; picked = placed = true;
+  $("pinHint").firstChild.textContent = "Drag the pin if it is not quite right, then Save. ";
+  drawPicker();
+}
+
 function drawPicker() {
   const map = $("pickMap");
-  $("picker").hidden = !spot;
+  $("picker").hidden = !spot && !gmap;
+  if (gmap) {
+    gpin.setVisible(!!spot);
+    const at = spot ? { lat: spot[0], lng: spot[1] } : { lat: 17.385, lng: 78.4867 };
+    if (spot) gpin.setPosition(at);
+    gmap.setCenter(at); gmap.setZoom(spot ? zoom : 11);
+    return;
+  }
   if (!spot) return;
   const world = 256 * 2 ** zoom, s = Math.sin(spot[0] * Math.PI / 180);
   const x = (spot[1] + 180) / 360 * world, y = (.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world;
@@ -631,27 +745,23 @@ function drawPicker() {
   map.onclick = e => {
     const box = map.getBoundingClientRect();
     const px = left + e.clientX - box.left, py = top + e.clientY - box.top;
-    spot = [Math.atan(Math.sinh(Math.PI * (1 - 2 * py / world))) * 180 / Math.PI, px / world * 360 - 180];
-    picked = placed = true;
-    search++;
-    drawPicker();
-    nameSpot();
+    movePin([Math.atan(Math.sinh(Math.PI * (1 - 2 * py / world))) * 180 / Math.PI, px / world * 360 - 180]);
   };
 }
 
 // Keeps the address box saying the same place as the pin.
 async function nameSpot() {
   const asked = spot, hint = $("pinHint").firstChild, save = $("parentForm").querySelector(".primary");
-  hint.textContent = "Looking up the address… © ";
+  hint.textContent = "Looking up the address… ";
   save.disabled = true;
   try {
     const { address } = await post("/place", JSON.stringify({ at: asked }));
     if (spot !== asked) return;  // the pin has moved again
     $("address").value = address;
-    hint.textContent = "Address updated to match the pin. Edit it if you like, then Save. © ";
+    hint.textContent = "Address updated to match the pin. Edit it if you like, then Save. ";
   } catch (e) {
     if (spot !== asked) return;
-    hint.textContent = "Pin moved, but check the address text yourself. © ";
+    hint.textContent = "Pin moved, but check the address text yourself. ";
   }
   save.disabled = false;
 }
@@ -661,13 +771,13 @@ $("zoomOut").onclick = () => { zoom = Math.max(5, zoom - 1); drawPicker(); };
 // The map follows the address once it is typed (on Enter or leaving the box, not on every letter,
 // which the free map search does not allow). `search` numbers lookups so a slow, old one is ignored.
 let placed = false, search = 0;
-const HINT = "Tap the map to move the pin to their home. © ";
+const HINT = "Tap the map to move the pin to their home. ";
 
 async function findHome() {
   const asked = ++search, error = $("parentForm").querySelector(".error"), words = $("address").value.trim();
-  if (!words) return;
+  if (!words || words === chosen) return;  // a picked suggestion already has its spot
   error.textContent = "";
-  $("pinHint").firstChild.textContent = "Searching the map… © ";
+  $("pinHint").firstChild.textContent = "Searching the map… ";
   let hint = HINT;
   try {
     const { at } = await post("/place", JSON.stringify({ address: words }));
@@ -679,7 +789,7 @@ async function findHome() {
     picked = true;
   } catch (e) {
     if (asked !== search) return;
-    if (placed) hint = "The map doesn't know those words, so your pin stays where it is. © ";
+    if (placed) hint = "The map doesn't know those words, so your pin stays where it is. ";
     else {
       error.textContent = e.message;
       spot = spot || [17.385, 78.4867]; zoom = 11; picked = false;  // Hyderabad, to start pointing from
@@ -689,7 +799,7 @@ async function findHome() {
   drawPicker();
 }
 
-$("address").oninput = () => { search++; if (!placed) picked = false; };  // unsearched words: let Save search them
+$("address").oninput = () => { search++; if (!placed) picked = false; suggest(); };  // unsearched words: let Save search them
 $("address").onchange = findHome;
 $("address").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); findHome(); } };
 $("findHome").onclick = findHome;
@@ -706,7 +816,8 @@ function edit(p) {
   (p ? p.phones : [""]).forEach(number => phoneRow($("pphones"), number));
   spot = p ? p.at : null; zoom = 16; picked = placed = false; search++;
   $("parentForm").querySelector(".primary").disabled = false;
-  $("pinHint").firstChild.textContent = "Tap the map to move the pin to their home. © ";
+  $("suggest").textContent = ""; session = null; chosen = null;
+  $("pinHint").firstChild.textContent = "Tap the map to move the pin to their home. ";
   openDialog("parentDialog");
   drawPicker();  // after opening, so the map has a size
 }
@@ -813,7 +924,7 @@ $("dialer").onsubmit = async e => {
     const caller = await post("/call", JSON.stringify({ number: $("number").value }));
     words = WORDS[caller.language] || WORDS["en-IN"];
     $("who").textContent = `${caller.name} is calling`;
-    $("face").textContent = caller.name.slice(0, 1);
+    portrait(family.parents.find(p => p.name === caller.name) || { name: caller.name, relation: "" }, $("face"));
     $("again").lastChild.textContent = words.again;
     $("call").lastChild.textContent = words.restart;
     $("dialer").hidden = true; $("talking").hidden = false;
@@ -873,6 +984,23 @@ async function toWav(blob) {
   return new Blob([view], { type: "audio/wav" });
 }
 
+// Sends what was said after a short pause, so nobody has to know to tap again. Tapping still works.
+function sendOnPause(stream) {
+  const context = new AudioContext(), meter = context.createAnalyser(), samples = new Float32Array(2048);
+  meter.fftSize = samples.length;
+  context.createMediaStreamSource(stream).connect(meter);
+  context.resume();
+  let spoke = false, quiet = 0;
+  const watch = setInterval(() => {
+    meter.getFloatTimeDomainData(samples);
+    const loud = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+    if (loud > .03) { spoke = true; quiet = 0; }
+    else if (spoke && loud < .02) quiet += 100;
+    if (quiet >= 1800 && recorder.state === "recording") recorder.stop();
+  }, 100);
+  return () => { clearInterval(watch); context.close(); };
+}
+
 async function record() {
   const mine = call;
   if (player) player.pause();
@@ -884,8 +1012,10 @@ async function record() {
   const chunks = [];
   recorder = new MediaRecorder(stream);
   recorder.ondataavailable = e => chunks.push(e.data);
+  const stopWatching = sendOnPause(stream);
   recorder.onstop = async () => {
     clearTimeout(timer);
+    stopWatching();
     stream.getTracks().forEach(t => t.stop());
     setState("busy");
     try {

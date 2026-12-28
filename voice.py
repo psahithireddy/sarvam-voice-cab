@@ -224,7 +224,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {"error": "Something went wrong."})
 
     def overview(self, family):
-        return dict(self.server.accounts.overview(family), line=self.server.line)
+        return dict(self.server.accounts.overview(family), line=self.server.line, maps=self.server.maps)
 
     def manage(self, signed, form):
         accounts, family = self.server.accounts, signed["family"]
@@ -280,13 +280,14 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, self.overview(family), cookie=token)
 
 
-def serve(sarvam, accounts, port=PORT, public=None, allowance=None, token=None, phone_allowance=None, line=""):
+def serve(sarvam, accounts, port=PORT, public=None, allowance=None, token=None, phone_allowance=None, line="", maps=""):
     server = ThreadingHTTPServer(("0.0.0.0" if public else "127.0.0.1", port), Handler)
     server.sarvam, server.accounts, server.sessions = sarvam, accounts, {}
     server.public, server.allowance, server.lock = public, allowance, threading.RLock()
     # Real phone calls, sharing these accounts. Off unless the voice agent's secret is set.
     server.token, server.phone_allowance = token, phone_allowance
     server.line = line  # the number to dial, shown to signed-in families; never kept in the code
+    server.maps = maps  # a Google key meant for web pages: limit it to this site in Google Cloud
     server.phone = Phone(sarvam, accounts) if token else None
     return server
 
@@ -300,7 +301,7 @@ def main():
                                  int(os.environ.get("CAB_CALLER_TURNS", 80)))
     token = os.environ.get("AGENT_TOKEN") if public else None
     server = serve(Voice(), Accounts(), port, public, allowance, token, calls,
-                   env_key("CAB_PHONE_NUMBER") or "")
+                   env_key("CAB_PHONE_NUMBER") or "", env_key("GOOGLE_MAPS_BROWSER_KEY") or "")
     print("Open " + ("https://" + public if public else "http://localhost:%d" % port))
     server.serve_forever()
 

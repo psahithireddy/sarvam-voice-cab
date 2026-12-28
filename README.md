@@ -157,6 +157,9 @@ On a public host the app uses HTTPS-only sign-in cookies and allows 200 spoken t
 On Render's free plan the app sleeps after 15 minutes without visitors, takes about a minute
 to wake, and **forgets all accounts and parents** when it does. Use made-up details.
 
+With `GOOGLE_MAPS_BROWSER_KEY` set (Maps JavaScript API and Places API (New), limited to your site), home is picked
+on a Google map with search suggestions. The key is visible to the web page, so use a separate, restricted one.
+
 With `GOOGLE_PLACES_API_KEY` set, a home address the free map cannot find is also sent to Google.
 
 ## Real phone calls (in progress)
