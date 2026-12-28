@@ -9,7 +9,7 @@ import urllib.request
 import unittest
 
 from agent import Agent
-from cab import Call, Store, rank, say_to, vehicle_said
+from cab import cab_means_car, Call, Store, rank, say_to, vehicle_said
 from family import Accounts, looser, phone, address_at, find_home
 from phone_api import Phone
 from phone_api import serve as serve_phone
@@ -623,12 +623,27 @@ class Remembered(unittest.TestCase):
         self.assertIn("advises against auto", agent.hear("auto only"))  # their own choice stands
 
 
+class CabWords(unittest.TestCase):
+    def test_a_cab_means_a_car_only_when_asked_which_vehicle(self):
+        asked = "Which vehicle do you want? auto Rs 81, car Rs 120."
+        self.assertEqual(cab_means_car(asked, "\u092e\u0941\u091d\u0947 \u090f\u0915 \u0915\u0948\u092c \u091a\u093e\u0939\u093f\u090f\u0964"), "car")
+        self.assertEqual(cab_means_car(asked, "\u0c15\u0c4d\u0c2f\u0c3e\u0c2c\u0c4d."), "car")
+        self.assertEqual(cab_means_car("Now, which vehicle would you like?", "a big cab"), "large car")
+        self.assertIsNone(cab_means_car(asked, "auto, not a cab"))
+        self.assertIsNone(cab_means_car("Where do you want to go?", "book a cab to the temple"))
+
+
 class Scripted:
     """Stands in for Sarvam: the model's moves are written out in the test."""
 
     def __init__(self):
         self.moves, self.meaning, self.seen = [], {}, []
         self.ruled_out = []
+
+    def confirm(self, said):
+        if self.meaning.get("stop") and self.meaning.get("answer") != "yes":
+            return "bye"
+        return self.meaning.get("answer") or "other"
 
     def avoid(self, notes):
         return self.ruled_out
@@ -679,17 +694,27 @@ class Harness(Rules.__bases__[0]):
         self.assertIn("Your ride is booked", agent.hear("yes"))
         self.assertEqual(self.count("bookings"), 1)
 
-    def test_do_it_books_even_when_the_model_reads_no_answer(self):
+    def test_the_booking_check_decides_the_yes(self):
         agent, _ = self.to_read_back()
-        self.model.meaning = {}
-        self.assertIn("Your ride is booked", agent.hear("\u0c1a\u0c47\u0c2f\u0c02\u0c21\u0c3f."))
+        self.model.meaning = {"stop": True}  # the general reading takes "ok" for a goodbye
+        self.model.confirm = lambda said: "yes"
+        self.assertIn("Your ride is booked", agent.hear("ok"))
 
-    def test_do_it_later_does_not_book(self):
+    def test_a_reply_that_is_not_a_yes_never_books(self):
         agent, _ = self.to_read_back()
-        self.model.meaning = {}
+        self.model.meaning = {"answer": "yes"}
+        self.model.confirm = lambda said: "other"
         self.model.moves = ["All right."]
         agent.hear("book it tomorrow")
         self.assertEqual(self.count("bookings"), 0)
+
+    def test_an_unclear_reply_asks_for_yes_or_no_and_stays_on_the_line(self):
+        agent, _ = self.to_read_back()
+        self.model.meaning = {"stop": True}
+        self.model.confirm = lambda said: "unsure"
+        self.assertIn("Please say yes to book it, or no.", agent.hear("mmm"))
+        self.model.meaning, self.model.confirm = {}, lambda said: "yes"
+        self.assertIn("Your ride is booked", agent.hear("yes"))
 
     def test_a_yes_that_names_the_same_destination_books(self):
         agent, _ = self.to_read_back()

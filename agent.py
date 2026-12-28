@@ -18,10 +18,7 @@ KEEP = 40  # messages of the call that are sent back each turn
 INTRO = "I am your cab booking service. "
 FIRST_QUESTION = "Would you like to book a cab to somewhere today?"
 SORRY = "Sorry, I did not understand. "
-# "Do it", said to "Should I book it?". The model often reads these as neither yes nor no.
-# Only the whole sentence counts, so "do it tomorrow" or "don't" never books.
-GO_AHEAD = {"book it", "cheyandi", "book cheyandi", "చేయండి", "చెయ్యండి", "చేసేయండి", "బుక్ చేయండి", "బుక్ చెయ్యండి",
-            "సరే చేయండి", "कर दो", "कर दीजिए", "बुक कर दो", "बुक करो", "बुक कर दीजिए"}
+YES_OR_NO = "Please say yes to book it, or no."
 NO_PICKUP = ("I could not find that pickup place. Where should the cab come? "
              "Tell me a well-known place near you, like a metro station or a hospital.")
 
@@ -204,7 +201,15 @@ class Agent:
         meaning = self.sarvam.understand(self.store, last, said)
         answer = meaning.get("answer")
         heard = ("answer", "drop", "pickup", "riders", "vehicle", "cancel", "stop", "cheapest", "ride_question")
-        if last and meaning.get("unclear") and not any(meaning.get(k) for k in heard):
+        verdict = self.sarvam.confirm(said) if pending == "book" else None
+        if verdict:
+            # This alone decides the yes, so "ok" books, "tomorrow" does not, and only a goodbye hangs up.
+            answer = verdict if verdict == "no" or (verdict == "yes" and answer != "no") else None
+            meaning["stop"] = verdict == "bye"
+            if verdict == "unsure" and not any(meaning.get(k) for k in ("drop", "pickup", "riders", "vehicle", "cancel")) \
+                    and not any(word in norm(said) for word in CANCEL_WORDS):
+                return YES_OR_NO  # the read-back still stands
+        if last and meaning.get("unclear") and not verdict and not any(meaning.get(k) for k in heard):
             return again(last)  # nothing changes, so what was asked still stands
         # A question about the booked cab is answered by code, and changes nothing.
         if meaning.get("ride_question") and not d["slots"] and not d["guess"] \
@@ -225,8 +230,6 @@ class Agent:
                 meaning["vehicle"] = fits[0]
         home = lambda m: bool(m) and norm(m.get("query")) in ("home", "my home")
         if pending == "book":
-            if norm(said.replace("\u0964", " ")) in GO_AHEAD and answer != "no":
-                answer = "yes"
             # Naming the place that was just read back ("yes, book it to Jadcherla") changes nothing.
             for slot in ("drop", "pickup"):
                 mention, chosen = meaning.get(slot), d["slots"].get(slot, {}).get("id")

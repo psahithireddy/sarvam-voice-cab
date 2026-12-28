@@ -718,6 +718,20 @@ VEHICLE_WORDS = {"auto": ("auto", "ఆటో", "ऑटो"), "car": ("car", "క
 OTHER_VEHICLES = {"auto": ("ஆட்டோ", "ಆಟೋ", "ഓട്ടോ", "অটো", "ઓટો", "ਆਟੋ", "ଅଟୋ"),
                   "car": ("கார்", "ಕಾರ್", "കാർ", "কার", "গাড়ি", "કાર", "ਕਾਰ", "କାର୍", "गाडी")}
 LARGE_WORDS = ("large", "big", "పెద్ద", "बड़ी")
+# Asked which vehicle, "a cab" means a car. Anywhere else it only means "a ride".
+CAB_WORDS = ("cab", "taxi", "क्याब", "कैब", "टैक्सी", "कॅब", "टॅक्सी", "క్యాబ్", "టాక్సీ", "கேப்", "டாக்ஸி", "ಕ್ಯಾಬ್", "ಟ್ಯಾಕ್ಸಿ",
+             "ക്യാബ്", "ടാക്സി", "ক্যাব", "ট্যাক্সি", "કેબ", "ટેક્સી", "ਕੈਬ", "ਟੈਕਸੀ", "କ୍ୟାବ୍", "ଟ୍ୟାକ୍ସି")
+VEHICLE_QUESTION = re.compile(r"(which|what)[^.?]*vehicle|shall we take that again", re.I)
+
+
+def cab_means_car(question, said):
+    """"car" (or "large car") when they answer the vehicle question with "a cab", else None."""
+    words = [w.strip(".,!?\u0964") for w in norm(said).split()]
+    if vehicle_said(said) or not VEHICLE_QUESTION.search(question or ""):
+        return None
+    if not any(w == n or (not n.isascii() and w.startswith(n)) for w in words for n in CAB_WORDS):
+        return None
+    return "large car" if any(w in LARGE_WORDS for w in words) else "car"
 
 
 def vehicle_said(said):
@@ -745,6 +759,17 @@ def grounded(meaning, said):
     return meaning
 
 
+CONFIRM = """A phone cab service has just read a trip back to an elderly caller in India and asked "Should I book it?".
+Their reply may be in any Indian language or English, often mixed, as speech-to-text wrote it, in any script.
+Answer with exactly one word:
+yes - they agree to book it now. ANY kind of go-ahead counts: "ok", "fine", "alright", "correct", "do it", "send it",
+  in whatever language, even if they also repeat the details.
+no - they refuse, or say wait, stop or not now. Agreeing to book at a later time is not yes.
+bye - they only want to end the call, without agreeing.
+other - they ask a question, change something about the trip, or talk about something else.
+unsure - noise, or you really cannot tell."""
+
+
 class Sarvam:
     def __init__(self):
         env_key("SARVAM_API_KEY")
@@ -765,6 +790,12 @@ class Sarvam:
             model="sarvam-105b-conversations", temperature=0, max_tokens=700, messages=messages, tools=tools)
         return response.choices[0].message.dict(exclude_none=True)
 
+    def confirm(self, said):
+        """How they answered "Should I book it?": yes, no, bye, other or unsure. Any language."""
+        words = self.chat(CONFIRM, "They said: " + said).lower()
+        found = re.search(r"\b(yes|no|bye|other|unsure)\b", words)
+        return found.group(1) if found else "unsure"
+
     def understand(self, store, question, said):
         places = "\n".join(json.dumps({"id": i, "name": p["name"], "category": p["category"],
                                        "landmark": p["landmark"], "nicknames": store.nicknames(i)},
@@ -776,7 +807,9 @@ class Sarvam:
             meaning = json.loads(found.group(0)) if found else {}
         except ValueError:
             return {}
-        return grounded(meaning, said)
+        meaning = grounded(meaning, said)
+        meaning["vehicle"] = cab_means_car(question, said) or meaning.get("vehicle")
+        return meaning
 
     def avoid(self, notes):
         """Which vehicles the family's note about this parent rules out."""
