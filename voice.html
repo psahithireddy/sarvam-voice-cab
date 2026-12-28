@@ -370,12 +370,12 @@ function fact(name, text, parent) {
 // What this web call is, and the number to ring for a real one, if the server has one.
 function drawLine(number) {
   const box = $("line");
-  box.textContent = "The call on this page is for demo purposes only. Cabs, drivers and fares are made up.";
+  box.textContent = "This is a mock demo: the cabs, drivers and fares are made up.";
   if (!number) return;
-  box.append(" To book over a real phone call, ring ");
-  const link = el("a", number, box);
-  link.href = `tel:${number.replace(/[^+\d]/g, "")}`;
-  box.append(" from a number saved under Family. Try that instead.");
+  const dial = number.replace(/[^+\d]/g, "").replace(/^\+91/, "0");  // how it is dialled within India
+  box.append(" For an actual phone call, please call ");
+  el("a", dial, box).href = `tel:${dial}`;
+  box.append(" from a number saved under Family.");
 }
 
 function show(overview) {
