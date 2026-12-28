@@ -51,10 +51,10 @@
   .card h2 { margin: 0; font-size: 1.1rem; font-weight: 600; letter-spacing: -.01em; }
   .card h3 { margin: 0; font-size: 1rem; font-weight: 600; }
   .card p { margin: .25rem 0; color: var(--soft); font-size: .875rem; }
-  .hero { text-align: center; padding: 1.25rem 0 1.5rem; }
-  .hero h2 { margin: 0; font-size: 1.85rem; line-height: 1.15; letter-spacing: -.03em; }
-  .hero p { margin: .6rem 0 0; color: var(--soft); font-size: .95rem; }
-  .steps { list-style: none; counter-reset: step; margin: 0 0 1.25rem; padding: 0; display: grid; gap: .6rem; }
+  .hero { text-align: center; padding: .5rem 0 1.1rem; }
+  .hero h2 { margin: 0; font-size: 1.5rem; line-height: 1.15; letter-spacing: -.03em; }
+  .hero p { margin: .5rem 0 0; color: var(--soft); font-size: .875rem; }
+  .steps { list-style: none; counter-reset: step; margin: 0 0 1.1rem; padding: 0; display: grid; gap: .6rem; }
   .steps li { counter-increment: step; display: grid; grid-template-columns: 1.6rem 1fr; column-gap: .65rem; color: var(--soft); font-size: .875rem; }
   .steps li::before { content: counter(step); grid-row: span 2; width: 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: var(--primary-ink); font-weight: 600; font-size: .8rem; }
   .steps b { color: var(--ink); font-weight: 600; }
@@ -218,9 +218,9 @@
   <form id="auth" hidden>
     <div class="hero">
       <h2>Book a cab by just talking</h2>
-      <p>For parents who would rather call than use an app.<br>తెలుగు · हिन्दी · தமிழ் · ಕನ್ನಡ · English and more</p>
+      <p>Register your parent once. Then they just call a number.<br>తెలుగు · हिन्दी · தமிழ் · ಕನ್ನಡ · English and more</p>
     </div>
-    <ol class="steps" aria-label="How it works">
+    <ol id="steps" hidden class="steps" aria-label="How it works">
       <li><b>You register them.</b> Create a family account and add your parent's phone number, language and home.</li>
       <li><b>You share one number.</b> We show it after you sign in. Save it on their phone.</li>
       <li><b>They just call.</b> They say where to go in their own language. No app to learn.</li>
@@ -966,6 +966,7 @@ async function post(path, body) {
 $("switch").onclick = () => {
   creating = !creating;
   $("nameLabel").hidden = !creating; $("yourName").required = creating;
+  $("steps").hidden = !creating;
   $("password").autocomplete = creating ? "new-password" : "current-password";
   $("title").textContent = creating ? "New family account" : "Family sign in";
   $("submit").textContent = creating ? "Create account" : "Sign in";
