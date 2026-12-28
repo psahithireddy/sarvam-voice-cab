@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Track ride (simulated)</title>
+<style>
+  :root { --bg: #f4f4f5; --card: #fff; --ink: #18181b; --soft: #52525b; --line: #e4e4e7; --go: #0f766e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #09090b; --card: #18181b; --ink: #fafafa; --soft: #a1a1aa; --line: #27272a; --go: #2dd4bf; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+  main { max-width: 32rem; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.5rem; margin: .2rem 0; }
+  p { margin: .2rem 0; color: var(--soft); }
+  #map { position: relative; height: 22rem; overflow: hidden; border-radius: .75rem; border: 1px solid var(--line); background: #e5e3df; margin: .8rem 0 .2rem; }
+  #map img { position: absolute; width: 256px; height: 256px; }
+  #map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #car { transition: transform 2s linear; }
+  .credit { font-size: .75rem; text-align: right; }
+  .credit a { color: inherit; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; margin-top: .6rem; }
+  .card b { display: block; color: var(--ink); }
+  #bar { height: .35rem; border-radius: 1rem; background: var(--line); margin: .7rem 0; }
+  #bar i { display: block; height: 100%; border-radius: inherit; background: var(--go); transition: width 2s linear; }
+</style>
+</head>
+<body>
+<main>
+  <p id="who">Simulated ride</p>
+  <h1 id="headline" role="status">Loading…</h1>
+  <div id="bar"><i id="done"></i></div>
+  <div id="ride" hidden>
+    <div id="map"></div>
+    <p class="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · straight-line route</p>
+    <div class="card"><b id="driver"></b><p id="car_no"></p></div>
+    <div class="card"><b id="trip"></b><p id="fare"></p></div>
+    <p>This is a demo. No real cab is coming, and the clock runs faster than real time.</p>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+let view, timer;
+
+// Web map position of [lat, lon] in pixels at a zoom level.
+function pixel([lat, lon], zoom) {
+  const world = 256 * 2 ** zoom, s = Math.sin(lat * Math.PI / 180);
+  return [(lon + 180) / 360 * world, (.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * world];
+}
+
+function shape(tag, attrs, parent) {
+  const node = document.createElementNS(NS, tag);
+  Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v));
+  parent.append(node);
+  return node;
+}
+
+// Draws the map once: the closest zoom that fits the cab's start, the pickup and the drop.
+function draw(ride) {
+  const map = $("map"), w = map.clientWidth, h = map.clientHeight;
+  const cab = [ride.pickup[0] + .008, ride.pickup[1] + .01];
+  const points = [cab, ride.pickup, ride.drop];
+  let zoom = 16, px;
+  for (; zoom > 3; zoom--) {
+    px = points.map(p => pixel(p, zoom));
+    const xs = px.map(p => p[0]), ys = px.map(p => p[1]);
+    if (Math.max(...xs) - Math.min(...xs) < w - 70 && Math.max(...ys) - Math.min(...ys) < h - 70) break;
+  }
+  px = points.map(p => pixel(p, zoom));
+  const middle = i => (Math.max(...px.map(p => p[i])) + Math.min(...px.map(p => p[i]))) / 2;
+  const left = middle(0) - w / 2, top = middle(1) - h / 2;
+  map.textContent = "";
+  for (let x = Math.floor(left / 256); x * 256 < left + w; x++)
+    for (let y = Math.floor(top / 256); y * 256 < top + h; y++) {
+      const tile = document.createElement("img");
+      tile.alt = ""; tile.src = `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`;
+      tile.style.left = `${x * 256 - left}px`; tile.style.top = `${y * 256 - top}px`;
+      map.append(tile);
+    }
+  const [from, pickup, drop] = px.map(([x, y]) => [x - left, y - top]);
+  const svg = shape("svg", { viewBox: `0 0 ${w} ${h}`, "aria-label": "Map of the ride" }, map);
+  shape("path", { d: `M${from}L${pickup}`, stroke: "#71717a", "stroke-width": 3, "stroke-dasharray": "2 7", "stroke-linecap": "round" }, svg);
+  shape("path", { d: `M${pickup}L${drop}`, stroke: "#0f766e", "stroke-width": 5, "stroke-linecap": "round" }, svg);
+  [[pickup, "#18181b"], [drop, "#dc2626"]].forEach(([[x, y], fill]) =>
+    shape("circle", { cx: x, cy: y, r: 7, fill, stroke: "#fff", "stroke-width": 3 }, svg));
+  const car = shape("g", { id: "car" }, svg);
+  shape("circle", { r: 15, fill: "#fff", stroke: "#0f766e", "stroke-width": 3 }, car);
+  shape("text", { "text-anchor": "middle", y: 6, "font-size": 17 }, car).textContent = "🚕";
+  view = { from, pickup, drop, car };
+}
+
+function show(ride) {
+  if (!view) { $("ride").hidden = false; draw(ride); }
+  const [a, b, part] = ride.stage === "booked" ? [view.from, view.pickup, ride.progress]
+    : ride.stage === "arrived" ? [view.pickup, view.pickup, 0]
+    : [view.pickup, view.drop, ride.stage === "reached" ? 1 : ride.progress];
+  view.car.style.transform = `translate(${a[0] + (b[0] - a[0]) * part}px, ${a[1] + (b[1] - a[1]) * part}px)`;
+  const to = ride.to === "Home" ? "home" : ride.to;
+  $("who").textContent = `${ride.name}'s ride · simulated`;
+  $("headline").textContent = ride.stage === "booked" ? `${ride.driver} arrives in ${ride.eta} min`
+    : ride.stage === "arrived" ? "The cab is outside"
+    : ride.stage === "riding" ? `On the way to ${to}` : `Reached ${to}`;
+  $("done").style.width = `${{ booked: 0, arrived: 25, riding: 25 + 70 * ride.progress, reached: 100 }[ride.stage] + (ride.stage === "booked" ? 25 * ride.progress : 0)}%`;
+  $("driver").textContent = `${ride.driver} · ${ride.vehicle}`;
+  $("car_no").textContent = ride.car;
+  $("trip").textContent = `${ride.from} → ${ride.to}`;
+  $("fare").textContent = `Rs ${ride.fare}, cash to the driver`;
+}
+
+async function poll() {
+  try {
+    const r = await fetch(`${location.pathname}.json`);
+    if (r.status === 404) {  // cancelled, or older than 2 hours
+      clearInterval(timer);
+      $("headline").textContent = "This ride link is no longer active";
+      $("ride").hidden = $("bar").hidden = true;
+      return;
+    }
+    show(await r.json());
+  } catch (e) { /* offline for a moment: the next poll tries again */ }
+}
+
+timer = setInterval(poll, 2000);
+poll();
+</script>
+</body>
+</html>

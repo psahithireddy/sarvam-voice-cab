@@ -266,6 +266,19 @@ class Accounts:
                     self.notify(family, pid, body)
         return found
 
+    def shared(self, draft):
+        """What anyone holding a ride's tracking link may see. The OTP is left out.
+
+        The ride id is random, and the link stops working when the ride is 2 hours old.
+        """
+        for pid, name in self.run("SELECT pid, name FROM parents"):
+            store = self.store(pid)
+            found = [r for r in rides(store) if r["id"] == draft]
+            store.db.close()
+            if found:
+                return dict({k: v for k, v in found[0].items() if k not in ("id", "otp")}, name=name)
+        return None
+
     def overview(self, family):
         rides_now = self.track(family)  # first, so its alerts are in the events below
         return {"id": family, "rides": rides_now, "parents": self.parents(family), "watchers": self.watchers(family),

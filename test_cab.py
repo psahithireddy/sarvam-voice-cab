@@ -380,6 +380,21 @@ class PhoneLine(unittest.TestCase):
         bodies = [e["body"] for e in overview["events"]]
         self.assertEqual(sum("cab is outside" in b for b in bodies), 1)
         self.assertEqual(sum("Reached Test Clinic" in b for b in bodies), 1)
+        draft = overview["rides"][pid]["id"]
+        server = serve(None, self.accounts, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d/ride/" % server.server_address[1]
+        try:
+            with urllib.request.urlopen(base + draft + ".json", timeout=5) as response:
+                shared = json.load(response)
+            self.assertEqual((shared["name"], shared["to"], shared["stage"]), ("Amma", "Test Clinic", "reached"))
+            self.assertNotIn("otp", shared)
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(base + "0" * 32 + ".json", timeout=5)
+        finally:
+            server.shutdown()
+            server.server_close()
+
         later = {"caller": "+919000000001", "call_id": "c3"}
         self.model.meaning = {}
         self.assertNotIn("already have a ride", line.hear(dict(later, said="hello"))["say"])

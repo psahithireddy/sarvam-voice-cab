@@ -68,6 +68,8 @@ Create your own test account with made-up details; the free host forgets them af
 - A caller is recognised by phone number, which loads their language, home, places and nicknames.
 - Each parent is a card, with the people to notify (you, your husband) kept inside it.
 - Search parents by name or relationship.
+- After booking, **Track ride** opens a simulated map of the cab. The link works without signing in,
+  so it can be passed on, and stops working after 2 hours.
 - Each parent has a History tab with their calls, rides, cancellations and requests for help.
 - Each parent's memory is separate, and one number can belong to only one parent.
 

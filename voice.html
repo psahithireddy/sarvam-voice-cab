@@ -117,6 +117,8 @@
   .journey { margin-top: .9rem; padding: .85rem 1rem; border: 1px solid var(--ok); border-radius: .75rem; }
   .journey b, .journey small { display: block; }
   .journey small { color: var(--soft); }
+  a.track { display: inline-block; margin-top: .4rem; font-weight: 600; color: var(--ok); }
+  #trip a.track { display: block; }
   .journey ol { display: flex; gap: .35rem; margin: .7rem 0 0; padding: 0; list-style: none; }
   .journey li { flex: 1; border-top: .3rem solid var(--line); padding-top: .3rem; font-size: .75rem; color: var(--soft); }
   .journey li.done { border-color: var(--ok); color: var(--ink); }
@@ -309,6 +311,7 @@ function showRide(ride) {
   if (!ride) return;
   $("bookedTitle").textContent = words.booked;
   $("trip").textContent = `${ride.from} → ${ride.to} · ${ride.riders} ${ride.riders === 1 ? "person" : "people"} · ${ride.vehicle} ${ride.car} · OTP ${ride.otp} · Rs ${ride.fare} cash`;
+  trackLink(ride, $("trip"));
 }
 
 function el(tag, text, parent) {
@@ -489,6 +492,12 @@ function person(p, line, parent) {
 
 const RIDE_STEPS = [["booked", "Booked"], ["arrived", "Cab outside"], ["riding", "On the way"], ["reached", "Reached"]];
 
+// A page showing the car on a map. It opens without signing in, so it can be shared.
+function trackLink(ride, parent) {
+  const link = el("a", "Track ride", parent);
+  link.className = "track"; link.href = `/ride/${ride.id}`; link.target = "_blank"; link.rel = "noopener";
+}
+
 // The latest ride of each parent, moving along as the simulation does.
 function drawRides(rides) {
   document.querySelectorAll(".journey").forEach(box => {
@@ -497,6 +506,7 @@ function drawRides(rides) {
     if (!ride) return;
     el("b", `${ride.from} → ${ride.to}`, box);
     el("small", `${ride.driver} · ${ride.vehicle} ${ride.car} · OTP ${ride.otp} · Rs ${ride.fare} cash · simulated ride`, box);
+    trackLink(ride, box);
     const steps = el("ol", "", box);
     const at = RIDE_STEPS.findIndex(s => s[0] === ride.stage);
     RIDE_STEPS.forEach(([, text], i) => {

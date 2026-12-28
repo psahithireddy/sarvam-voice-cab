@@ -226,6 +226,22 @@ def stage(created):
     return [name for start, name in STAGES if age >= start or not start][-1]
 
 
+def eta_minutes(draft):
+    """The wait the parent is told. The tracking page counts it down, sped up."""
+    return 4 + int(draft[:6], 16) % 6
+
+
+def progress(created):
+    """(stage, how far through it from 0 to 1), for moving the car on the tracking page."""
+    age = (dt.datetime.now() - dt.datetime.fromisoformat(created)).total_seconds()
+    name = stage(created)
+    at = [n for _, n in STAGES].index(name)
+    if at + 1 == len(STAGES):
+        return name, 1.0
+    start, end = STAGES[at][0], STAGES[at + 1][0]
+    return name, min(max((age - start) / (end - start), 0.0), 1.0)
+
+
 def ride_codes(draft):
     """(car number, driver's OTP) for a mock ride. A new OTP for every ride."""
     return "TS09 {:04d}".format(int(draft[:6], 16) % 10000), str(1000 + int(draft[-6:], 16) % 9000)
@@ -240,9 +256,13 @@ def rides(store):
     found = []
     for draft, src, dst, riders, vehicle, created in rows:
         car, otp = ride_codes(draft)
+        at, part = progress(created)
+        point = lambda p: [store.places[p]["lat"], store.places[p]["lon"]] if p in store.places else None
+        left = math.ceil(eta_minutes(draft) * (1 - part)) if at == "booked" else 0
         found.append({"id": draft, "from": name(src), "to": name(dst), "riders": riders, "vehicle": vehicle,
                       "driver": "Suresh", "car": car, "otp": otp, "fare": fare(store, vehicle, src, dst),
-                      "stage": stage(created)})
+                      "stage": at, "progress": round(part, 3), "eta": left,
+                      "pickup": point(src), "drop": point(dst)})
     return found
 
 
@@ -580,7 +600,7 @@ class Call:
         details = ("Your driver Suresh will arrive in {} minutes. Vehicle: {}, number {}. "
                    "Pickup: {}. Destination: {}. Tell the driver the OTP {}. "
                    "Pay the driver Rs {} in cash.").format(
-            4 + int(d["id"][:6], 16) % 6, d["vehicle"], car, label(self.store, pickup["id"]),
+            eta_minutes(d["id"]), d["vehicle"], car, label(self.store, pickup["id"]),
             label(self.store, drop["id"]), " ".join(otp),
             fare(self.store, d["vehicle"], pickup["id"], drop["id"]))
         if not self.store.run("SELECT 1 FROM bookings WHERE draft_id=?", d["id"]):

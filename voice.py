@@ -9,6 +9,7 @@ internet, marks the sign-in cookie HTTPS-only and caps how much Sarvam is used a
 import datetime as dt
 import json
 import os
+import re
 import secrets
 import threading
 from http.cookies import SimpleCookie
@@ -64,7 +65,7 @@ class Session:
             if draft not in self.earlier:
                 name = lambda p: self.store.places.get(p, {}).get("name", p)
                 car, otp = ride_codes(draft)
-                return {"from": name(src), "to": name(dst), "riders": riders, "vehicle": vehicle,
+                return {"id": draft, "from": name(src), "to": name(dst), "riders": riders, "vehicle": vehicle,
                         "car": car, "otp": otp, "fare": fare(self.store, vehicle, src, dst)}
         return None
 
@@ -143,9 +144,17 @@ class Handler(BaseHTTPRequestHandler):
         return found.value if found else None
 
     def do_GET(self):
-        if self.path != "/" or not self.known_host():
+        # A tracking link works without signing in, so the family can pass it on.
+        link = re.fullmatch(r"/ride/([0-9a-f]{32})(\.json)?", self.path)
+        if not self.known_host() or not (self.path == "/" or link):
             return self.send(404, b"{}")
-        self.send(200, (HERE / "voice.html").read_bytes(), "text/html")
+        if not link:
+            return self.send(200, (HERE / "voice.html").read_bytes(), "text/html")
+        if not link.group(2):
+            return self.send(200, (HERE / "ride.html").read_bytes(), "text/html")
+        with self.server.lock:
+            ride = self.server.accounts.shared(link.group(1))
+        self.reply(200 if ride else 404, ride or {})
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
