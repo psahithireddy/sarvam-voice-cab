@@ -258,7 +258,10 @@ class Handler(BaseHTTPRequestHandler):
     def sign_in(self, form):
         accounts, user, password = self.server.accounts, str(form.get("id", "")), str(form.get("password", ""))
         if self.path == "/register":
-            family = accounts.register(user, password)
+            name = str(form.get("name", "")).strip()
+            if not name:
+                raise ValueError("Enter your name.")
+            family = accounts.register(user, password, name)
         else:
             family = accounts.login(user, password)
             if not family:

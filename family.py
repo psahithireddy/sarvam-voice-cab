@@ -54,6 +54,8 @@ class Accounts:
             CREATE TABLE IF NOT EXISTS events(family TEXT, pid INTEGER, body TEXT, sent_to TEXT, created TEXT);
             CREATE TABLE IF NOT EXISTS alerts(draft TEXT, stage TEXT, UNIQUE(draft, stage));
         """)
+        if "name" not in [row[1] for row in self.db.execute("PRAGMA table_info(users)")]:
+            self.db.execute("ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''")
         # Numbers saved before there were names keep hearing about everyone.
         self.db.execute("INSERT OR IGNORE INTO watchers SELECT family, number, '', NULL FROM contacts")
         self.db.execute("DELETE FROM contacts")
@@ -70,7 +72,7 @@ class Accounts:
     def digest(self, password, salt):
         return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 100_000)
 
-    def register(self, user, password):
+    def register(self, user, password, name=""):
         """Create a family account. Raises ValueError with a message fit to show."""
         user = user.strip().lower()
         if not re.fullmatch(ID_PATTERN, user):
@@ -80,7 +82,8 @@ class Accounts:
         if self.run("SELECT 1 FROM users WHERE id=?", user):
             raise ValueError("That ID is taken.")
         salt = os.urandom(16)
-        self.run("INSERT INTO users VALUES(?,?,?)", user, salt, self.digest(password, salt))
+        self.run("INSERT INTO users(id, salt, hash, name) VALUES(?,?,?,?)",
+                 user, salt, self.digest(password, salt), name.strip()[:60])
         return user
 
     def login(self, user, password):
@@ -277,5 +280,6 @@ class Accounts:
 
     def overview(self, family):
         rides_now = self.track(family)  # first, so its alerts are in the events below
-        return {"id": family, "rides": rides_now, "parents": self.parents(family), "watchers": self.watchers(family),
+        name = self.run("SELECT name FROM users WHERE id=?", family)
+        return {"id": family, "name": name[0][0] if name else "", "rides": rides_now, "parents": self.parents(family), "watchers": self.watchers(family),
                 "events": self.events(family)}

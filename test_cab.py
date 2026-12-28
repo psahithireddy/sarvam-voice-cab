@@ -428,6 +428,10 @@ class PhoneLine(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_a_family_member_has_a_name(self):
+        self.accounts.register("meera", "test-pass-3", " Meera ")
+        self.assertEqual(self.accounts.overview("meera")["name"], "Meera")
+
     def test_a_name_is_never_translated(self):
         class Translator:
             def say(self, english, language):

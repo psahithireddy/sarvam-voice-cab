@@ -164,6 +164,7 @@
     </div>
     <div class="card">
     <h2 id="title">Family sign in</h2>
+    <label id="nameLabel" hidden>Your name <input id="yourName" autocomplete="name" maxlength="60"></label>
     <label>Family ID <input id="user" autocomplete="username" required></label>
     <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
     <button class="primary" id="submit">Sign in</button>
@@ -172,6 +173,7 @@
   </form>
 
   <main id="app" hidden>
+    <p id="hello"></p>
     <nav>
       <button id="tabCall">Call</button>
       <button id="tabFamily">Family</button>
@@ -359,6 +361,7 @@ function show(overview) {
   $("auth").hidden = !!overview; $("app").hidden = !overview; $("out").hidden = !overview;
   $("status").textContent = "";
   if (!overview) return;
+  $("hello").textContent = overview.name ? `Hello, ${overview.name}` : "";
   fill(overview);
   tab(overview.parents.length ? "call" : "family");
   // New notifications appear without reloading. The forms are left alone.
@@ -628,6 +631,7 @@ async function post(path, body) {
 
 $("switch").onclick = () => {
   creating = !creating;
+  $("nameLabel").hidden = !creating; $("yourName").required = creating;
   $("password").autocomplete = creating ? "new-password" : "current-password";
   $("title").textContent = creating ? "New family account" : "Family sign in";
   $("submit").textContent = creating ? "Create account" : "Sign in";
@@ -637,7 +641,7 @@ $("switch").onclick = () => {
 
 $("auth").onsubmit = async e => {
   e.preventDefault();
-  const form = { id: $("user").value, password: $("password").value };
+  const form = { id: $("user").value, password: $("password").value, name: $("yourName").value };
   $("submit").disabled = true;
   $("status").textContent = "Please wait…";
   try {
