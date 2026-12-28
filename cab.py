@@ -300,6 +300,15 @@ def ride_status(store):
         now, ride["vehicle"], ride["car"], otp, otp, ride["fare"])
 
 
+def say_to(sarvam, english, language, name):
+    """Translate a reply without translating their name ("Sahithi" once came out as "writer")."""
+    hidden = english.replace("Namaste " + name, "Namaste NAME1") if name else english
+    text = sarvam.say(hidden, language)
+    if hidden == english:
+        return text
+    return text.replace("NAME1", name) if "NAME1" in text else english
+
+
 def has_name(store, place, name):
     known = [store.places[place]["name"]] + store.nicknames(place)
     return any(" {} ".format(norm(name)) in " {} ".format(norm(k)) for k in known)

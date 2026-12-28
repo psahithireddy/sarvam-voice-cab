@@ -15,7 +15,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from agent import FIRST_QUESTION, INTRO, SORRY, Agent
-from cab import CANCEL_WORDS, HERE, Sarvam, env_key, norm, search_map
+from cab import CANCEL_WORDS, HERE, Sarvam, env_key, norm, say_to, search_map
 from family import Accounts, phone
 
 PORT = 8002
@@ -55,7 +55,7 @@ class Phone:
         store = self.accounts.store(found[1])
         code = store.language()
         english = "Namaste {}. {}".format(store.name, HELLO)
-        greeting = self.sarvam.say(english, code)
+        greeting = say_to(self.sarvam, english, code, store.name)
         store.db.close()
         self.greeted.add(phone(form.get("caller")))
         return {"known": True, "language": NAMES.get(code, "Hindi"), "greeting": greeting}
@@ -135,7 +135,7 @@ class Phone:
             self.greeted.discard(phone(form.get("caller")))
         else:
             english = agent.d["history"][-1]["content"]
-        answer = {"known": True, "say": self.sarvam.say(english, agent.store.language())}
+        answer = {"known": True, "say": say_to(self.sarvam, english, agent.store.language(), agent.store.name)}
         agent.answered = (said, answer, time.monotonic())
         print("said {!r} -> {!r}".format(said, answer["say"]))
         return answer

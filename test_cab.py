@@ -9,7 +9,7 @@ import urllib.request
 import unittest
 
 from agent import Agent
-from cab import Call, Store, rank, vehicle_said
+from cab import Call, Store, rank, say_to, vehicle_said
 from family import Accounts, looser, phone
 from phone_api import Phone
 from phone_api import serve as serve_phone
@@ -398,6 +398,13 @@ class PhoneLine(unittest.TestCase):
         later = {"caller": "+919000000001", "call_id": "c3"}
         self.model.meaning = {}
         self.assertNotIn("already have a ride", line.hear(dict(later, said="hello"))["say"])
+
+    def test_a_name_is_never_translated(self):
+        class Translator:
+            def say(self, english, language):
+                return english.replace("sahithi", "writer").replace("Namaste", "Vanakkam")
+
+        self.assertEqual(say_to(Translator(), "Namaste sahithi. Hello.", "ta-IN", "sahithi"), "Vanakkam sahithi. Hello.")
 
     def test_a_city_alone_is_not_a_home_address(self):
         for address in ("Bengaluru", "banglore", "Bengaluru, Karnataka"):
