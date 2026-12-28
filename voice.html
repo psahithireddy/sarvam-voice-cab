@@ -54,6 +54,10 @@
   .hero { text-align: center; padding: 1.25rem 0 1.5rem; }
   .hero h2 { margin: 0; font-size: 1.85rem; line-height: 1.15; letter-spacing: -.03em; }
   .hero p { margin: .6rem 0 0; color: var(--soft); font-size: .95rem; }
+  .steps { list-style: none; counter-reset: step; margin: 0 0 1.25rem; padding: 0; display: grid; gap: .6rem; }
+  .steps li { counter-increment: step; display: grid; grid-template-columns: 1.6rem 1fr; column-gap: .65rem; color: var(--soft); font-size: .875rem; }
+  .steps li::before { content: counter(step); grid-row: span 2; width: 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: var(--primary-ink); font-weight: 600; font-size: .8rem; }
+  .steps b { color: var(--ink); font-weight: 600; }
 
   #app, #callView { flex: 1; display: flex; flex-direction: column; }
   nav { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem; margin-bottom: .9rem; background: var(--muted); border-radius: .65rem; padding: .25rem; }
@@ -148,6 +152,9 @@
   #suggest button { width: 100%; justify-content: flex-start; text-align: left; margin-top: .25rem; font-size: .875rem; font-weight: 400; }
   .zoom { display: flex; gap: .4rem; justify-content: flex-end; margin: .4rem 0; }
   #line { margin: .8rem 0; font-size: .875rem; color: var(--soft); text-align: center; }
+  #line .realcall { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.75rem; margin-top: .7rem; border-radius: .5rem; background: var(--primary); color: var(--primary-ink); font-weight: 600; text-decoration: none; }
+  #line .realcall:hover { background: var(--primary-hover); }
+  .note { margin: -.2rem 0 .7rem; font-size: .875rem; color: var(--soft); }
   dialog .row { justify-content: flex-end; margin-top: 1.1rem; }
   dialog .row button { flex: 0 0 auto; width: auto; min-height: 2.5rem; margin: 0; }
   dialog .error { color: var(--danger); margin-top: .6rem; }
@@ -213,6 +220,11 @@
       <h2>Book a cab by just talking</h2>
       <p>For parents who would rather call than use an app.<br>తెలుగు · हिन्दी · தமிழ் · ಕನ್ನಡ · English and more</p>
     </div>
+    <ol class="steps" aria-label="How it works">
+      <li><b>You register them.</b> Create a family account and add your parent's phone number, language and home.</li>
+      <li><b>You share one number.</b> We show it after you sign in. Save it on their phone.</li>
+      <li><b>They just call.</b> They say where to go in their own language. No app to learn.</li>
+    </ol>
     <div class="card">
     <h2 id="title">Family sign in</h2>
     <label id="nameLabel" hidden>Your name <input id="yourName" autocomplete="name" maxlength="60"></label>
@@ -273,7 +285,7 @@
         <p>This page stands in for the phone. Tap a person to call as them.</p>
         <div class="callers" id="known"></div>
         <label>Or type a number <input id="number" type="tel" inputmode="tel" required></label>
-        <button class="primary"><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg> Call</button>
+        <button class="primary"><svg class="i" aria-hidden="true"><use href="#i-phone"/></svg> Call via app</button>
       </form>
       <div id="talking" hidden style="flex:1;display:flex;flex-direction:column">
         <div class="card profile">
@@ -300,6 +312,7 @@
         <h2>Parents</h2>
         <button id="addParent" class="small" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Add</button>
       </div>
+      <p class="note">Only the phone numbers listed below can call to book a cab.</p>
       <input id="search" type="search" placeholder="Search by name or relationship" aria-label="Search parents">
       <p id="noMatch" hidden>No parent matches that.</p>
       <div id="parents"></div>
@@ -453,9 +466,11 @@ function drawLine(number) {
   box.textContent = "This is a mock demo: the cabs, drivers and fares are made up.";
   if (!number) return;
   const dial = number.replace(/[^+\d]/g, "").replace(/^\+91/, "0");  // how it is dialled within India
-  box.append(" For an actual phone call, please call ");
+  box.append(" Share this number with your parents: ");
   el("a", dial, box).href = `tel:${dial}`;
-  box.append(" from a number saved under Family.");
+  box.append(". They can call it from a phone number saved under Family.");
+  const call = el("a", "", box); call.className = "realcall"; call.href = `tel:${dial}`;  // opens the phone's dialler
+  icon("phone", call); el("span", "Place real call", call);
 }
 
 function show(overview) {
