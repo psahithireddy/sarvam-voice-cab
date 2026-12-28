@@ -7,6 +7,32 @@ Built for the Sarvam Year-End Hackathon.
 
 **This is a prototype. Rides, drivers and fares are mock. No cab is ever booked.** The phone calls are real.
 
+<p>
+  <img src="docs/first-screen.jpg" width="250" alt="First screen: book a cab by just talking">
+  <img src="docs/family-history.jpg" width="250" alt="The family sees the parent's booked ride and its progress">
+  <img src="docs/track-ride.jpg" width="250" alt="Tracking the ride on a map">
+</p>
+
+*Screens with made-up people and rides.*
+
+## A real call
+
+From a phone call to the line, in Telugu (trimmed; the ride is mock).
+
+| Who | Said | In English |
+|---|---|---|
+| Line | నమస్తే Preethi. … ఈ రోజు ఎక్కడికైనా cab book చేసుకోవాలనుకుంటున్నారా? | Hello Preethi. … Would you like to book a cab anywhere today? |
+| Parent | అవును, నా కళ్ళల్లో చాలా నొప్పిగా ఉంది. దగ్గర ఉన్న ఏదైనా ఐ ఆసుపత్రి బుక్ చేయాలా? | Yes, my eyes hurt a lot. Can you book any eye hospital nearby? |
+| Line | … Ram Reddy Lions Eye Hospital ఉంది. అక్కడికి వెళ్లాలనుకుంటున్నారా? | There is Ram Reddy Lions Eye Hospital. Do you want to go there? |
+| Parent | అవును, అక్కడ బాగుంటుంది, అక్కడికి బుక్ చేయండి. | Yes, that's good, book it. |
+| Line | ఎంతమంది travel చేస్తారు? | How many people are travelling? |
+| Parent | ఒక్కదాన్నే. | Just me. |
+| Line | … మీకు auto కావాలా, car కావాలా, లేక large car కావాలా? | … Would you like an auto, a car or a large car? |
+| Parent | ఇంటి నుండి పికప్ చేసుకోండి, ఆటో కావాలి. | Pick me up from home. I want an auto. |
+| Line | … Fare: 49 rupees. Book చేయమంటారా? | (reads the trip back) … Fare: 49 rupees. Shall I book it? |
+| Parent | బుక్ చేయండి. | Book it. |
+| Line | మీ ride book అయిపోయింది. మీ driver Suresh 7 minutes-లో వస్తారు. … | Your ride is booked. Your driver Suresh will arrive in 7 minutes. … |
+
 ## How a family uses it
 
 1. **Register them.** Create a family account and add your parent's phone number, language and home.
