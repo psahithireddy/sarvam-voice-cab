@@ -141,6 +141,10 @@ class Phone:
             self.greeted.discard(phone(form.get("caller")))
         else:
             english = agent.d["history"][-1]["content"]
+            # A cut call or a recent ride opens with the greeting; they may have just heard it.
+            if new and phone(form.get("caller")) in self.greeted:
+                english = english.removeprefix(agent.greeting())
+                self.greeted.discard(phone(form.get("caller")))
         answer = {"known": True, "say": say_to(self.sarvam, english, agent.store.language(), agent.store.name)}
         agent.answered = (said, answer, time.monotonic())
         print("said {!r} -> {!r}".format(said, answer["say"]))

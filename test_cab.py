@@ -515,7 +515,10 @@ class PhoneLine(unittest.TestCase):
         self.assertIn("Ride booked", self.accounts.events("reddy")[0]["body"])
 
         again = {"caller": "+919000000001", "call_id": "c2"}
-        self.assertIn("already have a ride", line.hear(dict(again, said="hello"))["say"])
+        line.start(again)  # the voice agent greets them by name here
+        said = line.hear(dict(again, said="hello"))["say"]
+        self.assertIn("already have a ride", said)
+        self.assertNotIn("Namaste", said)
 
     def test_the_call_opens_in_the_callers_language_and_greets_once(self):
         line, call = self.line(), {"caller": "+919000000001", "call_id": "c1"}
