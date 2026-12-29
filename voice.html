@@ -67,7 +67,9 @@
   #callView[data-mode="app"] #dialer label, #callView[data-mode="app"] #dialer button.primary { display: none; }
   /* Keep the front page short enough to show the little street scene under the form. */
   #auth .hero { padding: 0 0 .7rem; }
-  #auth #demo { min-height: 2.5rem; margin-bottom: .6rem !important; }
+  .first { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: .75rem 0 .2rem; }
+  .first > * { margin: 0 !important; height: 100%; width: 100%; display: grid; place-items: center; min-height: 2.6rem; padding: .35rem .5rem; font-size: .875rem; font-weight: 600; line-height: 1.25; }
+  .first a { border: 1px solid var(--primary); border-radius: .5rem; color: var(--ink); text-decoration: none; }
   #auth .card { padding: .8rem 1rem; }
   #auth .card h2 { font-size: .95rem; }
   #auth .card label { margin-top: .45rem; font-size: .8rem; }
@@ -235,7 +237,7 @@
   <header>
     <h1><span class="mark"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#0f766e" d="M24 3C12 3 3 11 3 21c0 5.5 2.800 10.400 7.200 13.700L8 45l11-6.200c1.600.3 3.300.5 5 .5 12 0 21-8 21-18.300S36 3 24 3z"/><path fill="#fbbf24" d="M17 13.500h14l3.600 7.500c2 .5 3.400 2 3.400 4v5.500h-4a3.8 3.8 0 0 1-7.6 0h-4.8a3.8 3.8 0 0 1-7.6 0h-4V25c0-2 1.400-3.500 3.400-4z"/><path fill="#0f766e" d="M18.800 16h4.4v5h-6.8zm6.400 0h4.4l2.400 5h-6.8z"/><rect x="20.500" y="9.500" width="7" height="3" rx="1" fill="#fbbf24"/><circle cx="18.200" cy="30.500" r="2.3" fill="#fff"/><circle cx="29.800" cy="30.500" r="2.3" fill="#fff"/></svg></span>Cab by voice</h1>
     <div class="right">
-      <span class="badge">Demo<span> · mock rides</span></span>
+      <span class="badge">Real phone calls<span> · mock rides</span></span>
       <button id="out" class="ghost" type="button" aria-label="Sign out" title="Sign out" hidden><svg class="i" aria-hidden="true"><use href="#i-out"/></svg></button>
     </div>
   </header>
@@ -243,9 +245,12 @@
   <form id="auth" hidden>
     <div class="hero">
       <h2>Book a cab by just talking</h2>
+      <div class="first">
+        <button class="primary" type="button" id="demo">Try the demo</button>
+        <a href="https://youtu.be/kiYcex4mGZA?t=203" target="_blank" rel="noopener">Hear a real call in Telugu</a>
+      </div>
       <p>Register your parent once. Then they just call a number.<br>తెలుగు · हिन्दी · தமிழ் · ಕನ್ನಡ · English and more</p>
     </div>
-    <button class="primary" type="button" id="demo" style="width:100%;margin-bottom:.35rem">Try the demo, no sign-up</button>
     <ol id="steps" hidden class="steps" aria-label="How it works">
       <li><b>You register them.</b> Create a family account and add your parent's phone number, language and home.</li>
       <li><b>You share one number.</b> We show it after you sign in. Save it on their phone.</li>
