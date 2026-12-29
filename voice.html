@@ -65,6 +65,16 @@
   #callView[data-mode] #line, #callView[data-mode="choose"] #dialer, #callView[data-mode="choose"] #mine,
   #callView[data-mode="app"] #mine, #callView[data-mode="real"] #dialer,
   #callView[data-mode="app"] #dialer label, #callView[data-mode="app"] #dialer button.primary { display: none; }
+  /* Keep the front page short enough to show the little street scene under the form. */
+  #auth .hero { padding: 0 0 .7rem; }
+  #auth #demo { min-height: 2.5rem; margin-bottom: .6rem !important; }
+  #auth .card { padding: .8rem 1rem; }
+  #auth .card h2 { font-size: .95rem; }
+  #auth .card label { margin-top: .45rem; font-size: .8rem; }
+  #auth .card input { height: 2.1rem; min-height: 0; padding-block: .2rem; margin-top: .15rem; }
+  #auth .card button { min-height: 2.3rem; margin-top: .6rem; }
+  #auth .card button.link { min-height: 0; margin-top: .4rem; }
+  #auth .knows { margin-top: .6rem; }
   .about { text-align: center; color: var(--soft); font-size: .8rem; margin: .35rem 0 .9rem; }
   .about a { color: inherit; }
   .knows { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; margin: .9rem 0 0; padding: 0; }
@@ -236,7 +246,6 @@
       <p>Register your parent once. Then they just call a number.<br>తెలుగు · हिन्दी · தமிழ் · ಕನ್ನಡ · English and more</p>
     </div>
     <button class="primary" type="button" id="demo" style="width:100%;margin-bottom:.35rem">Try the demo, no sign-up</button>
-    <p class="about">Two made-up grandparents, in English and Hindi.</p>
     <ol id="steps" hidden class="steps" aria-label="How it works">
       <li><b>You register them.</b> Create a family account and add your parent's phone number, language and home.</li>
       <li><b>You share one number.</b> We show it after you sign in. Save it on their phone.</li>
@@ -255,10 +264,6 @@
       <li>&ldquo;The doctor from last week&rdquo;</li>
       <li>&ldquo;My knees hurt&rdquo; &rarr; suggests a clinic</li>
     </ul>
-    <p class="about">Built on Sarvam: 105B, Saaras, Bulbul, Mayura and Voice Agents.<br>
-      <a href="https://youtu.be/2X8G_ZxqHtU" target="_blank" rel="noopener">Watch the 2 minute demo</a> &middot;
-      <a href="https://youtu.be/kiYcex4mGZA?t=203" target="_blank" rel="noopener">A full phone call</a> &middot;
-      <a href="https://github.com/psahithireddy/sarvam-voice-cab" target="_blank" rel="noopener">Code on GitHub</a></p>
     <svg id="scene" viewBox="0 0 360 118" role="img" aria-label="Grandparents call for a cab, get in, and ride to the hospital">
       <g transform="translate(360 0) scale(-1 1)">
       <g class="scenery">
@@ -295,6 +300,10 @@
       <g class="arrived"><g transform="translate(264 100)"><circle cx="0" cy="-35" r="7" fill="#a1a1aa"/><path d="M-7-27h14l1 16h-16z" fill="#2563eb"/><path d="M-6-11h5v11h-5zM1-11h5v11h-5z" fill="#475569"/><path d="M9-19 13 0" stroke="#92400e" stroke-width="2" stroke-linecap="round"/><circle cx="0" cy="-33" r="5.8" fill="#b97c55"/><path d="M-4.5-34.5h3.6M1-34.5h3.6" stroke="#3f3f46" stroke-width="1"/><path d="M-3-30.5q3-2 6 0" stroke="#e4e4e7" stroke-width="1.8" fill="none"/></g><g transform="translate(246 100)"><circle cx="0" cy="-35" r="7" fill="#a1a1aa"/><circle cx="-6" cy="-39" r="3.5" fill="#a1a1aa"/><path d="M-7-27h14l4 27h-22z" fill="#be185d"/><path d="M-5-27 6-8" stroke="#fbbf24" stroke-width="2"/><circle cx="0" cy="-33" r="5.8" fill="#c68a62"/><path d="M-4.5-34.5h3.6M1-34.5h3.6" stroke="#3f3f46" stroke-width="1"/><circle cx="0" cy="-36" r=".9" fill="#dc2626"/></g></g>
       </g>
     </svg>
+    <p class="about">Built on Sarvam: 105B, Saaras, Bulbul, Mayura and Voice Agents.<br>
+      <a href="https://youtu.be/2X8G_ZxqHtU" target="_blank" rel="noopener">Watch the 2 minute demo</a> &middot;
+      <a href="https://youtu.be/kiYcex4mGZA?t=203" target="_blank" rel="noopener">A full phone call</a> &middot;
+      <a href="https://github.com/psahithireddy/sarvam-voice-cab" target="_blank" rel="noopener">Code on GitHub</a></p>
   </form>
 
   <main id="app" hidden>
