@@ -9,7 +9,7 @@ import urllib.request
 import unittest
 
 from agent import Agent
-from cab import cab_means_car, Call, Store, rank, say_to, vehicle_said
+from cab import cab_means_car, Call, Sarvam, Store, rank, say_to, vehicle_said
 from family import Accounts, looser, phone, address_at, find_home
 from phone_api import Phone
 from phone_api import serve as serve_phone
@@ -624,6 +624,26 @@ class Remembered(unittest.TestCase):
         self.assertIn("Vehicle: car", agent.hear("the cheapest"))
         self.model.meaning = {"vehicle": "auto"}
         self.assertIn("advises against auto", agent.hear("auto only"))  # their own choice stands
+
+
+class NumberLanguage(unittest.TestCase):
+    def test_a_hindi_reply_is_still_spoken_in_the_numbers_language(self):
+        asked = []
+
+        class Text:
+            def translate(self, **kw):
+                asked.append((kw["input"], kw["source_language_code"], kw["target_language_code"]))
+                return type("Reply", (), {"translated_text": "ok"})
+
+        sarvam = Sarvam.__new__(Sarvam)
+        sarvam.client = type("Client", (), {"text": Text()})
+        sarvam.say("How many will travel?", "te-IN")
+        sarvam.say("ठीक है। How many will travel?", "te-IN")
+        sarvam.say("कितने लोग जाएंगे?", "en-IN")
+        self.assertEqual([a[1:] for a in asked], [("en-IN", "te-IN"), ("auto", "te-IN"),
+                                                 ("en-IN", "te-IN"), ("auto", "en-IN")])
+        sarvam.say("How many will travel?", "en-IN")
+        self.assertEqual(len(asked), 4)  # English to English needs no call
 
 
 class CabWords(unittest.TestCase):

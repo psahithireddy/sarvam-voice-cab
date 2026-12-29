@@ -824,14 +824,30 @@ class Sarvam:
 
     def say(self, english, language):
         """Translate a reply. Falls back to English if a number goes missing."""
-        if not language or language == "en-IN":
+        if not language:
             return english
+        # The model is told to write English, but after hearing Hindi it sometimes answers in Hindi.
+        # The number's language is what gets spoken, so each such sentence is translated from whatever it is.
+        parts = [p for p in re.split(r"(?<=[.?!\u0964])\s+", english) if p]
+        if any(mostly_indic(p) for p in parts):
+            return " ".join(self.translate(p, "auto" if mostly_indic(p) else "en-IN", language) for p in parts)
+        return self.translate(english, "en-IN", language)
+
+    def translate(self, words, source, language):
+        if source == language:
+            return words
         text = self.client.text.translate(
-            input=english, source_language_code="en-IN", target_language_code=language,
+            input=words, source_language_code=source, target_language_code=language,
             model="mayura:v1", mode="modern-colloquial", numerals_format="international").translated_text
         # "1 km" is often translated with the word for one, so a missing "1" is not an error.
-        kept = all(n == "1" or n in text for n in re.findall(r"\d+", english))
-        return text if kept else english
+        kept = all(n == "1" or n in text for n in re.findall(r"\d+", words))
+        return text if kept else words
+
+
+def mostly_indic(text):
+    """Whether a good part of the letters are in an Indian script, not just a place name."""
+    letters = [c for c in text if c.isalpha() or "\u0900" <= c <= "\u0d7f"]
+    return sum("\u0900" <= c <= "\u0d7f" for c in letters) > 0.3 * len(letters)
 
 
 def main():
