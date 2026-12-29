@@ -5,7 +5,7 @@ No app, no typing, no smartphone needed.** Their family sets it up once.
 
 Built for the Sarvam Year-End Hackathon.
 
-**This is a prototype. Rides, drivers and fares are mock. No cab is ever booked.** The phone calls are real.
+Real phone calls, real places and a complete booking by voice. Only the driver, ride and fare are simulated.
 
 <p>
   <img src="docs/first-screen.jpg" width="250" alt="First screen: book a cab by just talking">
