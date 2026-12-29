@@ -53,7 +53,8 @@ From a phone call to the line, in Telugu (trimmed; the ride is mock).
 
 - **Live:** https://sarvam-voice-cab.onrender.com/ (mock rides; the first load can take a minute).
   Create your own account with made-up details; the free host forgets them when it restarts or sleeps.
-- **Demo video:** https://youtu.be/kiYcex4mGZA (family setup, then a real phone call in Telugu from 3:23)
+- **Demo video:** https://youtu.be/2X8G_ZxqHtU
+- **Longer walkthrough:** https://youtu.be/kiYcex4mGZA (family setup, then a real phone call in Telugu from 3:23)
 - **By phone:** sign in, add the number you will call from under **Family**, then use **Place real call** on the
   **Call** tab. **Call via app** tries the same conversation in the browser.
 
