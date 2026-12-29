@@ -54,6 +54,19 @@
   .hero { text-align: center; padding: .5rem 0 1.1rem; }
   .hero h2 { margin: 0; font-size: 1.5rem; line-height: 1.15; letter-spacing: -.03em; }
   .hero p { margin: .5rem 0 0; color: var(--soft); font-size: .875rem; }
+  #cue { margin: .75rem 0; padding: .75rem .9rem; border: 2px solid #fbbf24; border-radius: .75rem; background: #fbbf2422; font-size: .95rem; line-height: 1.5; }
+  #talking:not([hidden]) ~ #mine { display: none; }
+  #mine select { width: 100%; min-height: 2.6rem; }
+  /* The demo shows one thing at a time; family accounts have no data-mode and see the usual page. */
+  #choose, #back { display: none; }
+  #callView[data-mode="choose"] #choose { display: grid; gap: .75rem; margin-top: .5rem; }
+  #choose button { min-height: 3.5rem; font-size: 1rem; }
+  #callView[data-mode="app"] #back, #callView[data-mode="real"] #back { display: block; align-self: flex-start; width: auto; margin-bottom: .5rem; }
+  #callView[data-mode] #line, #callView[data-mode="choose"] #dialer, #callView[data-mode="choose"] #mine,
+  #callView[data-mode="app"] #mine, #callView[data-mode="real"] #dialer,
+  #callView[data-mode="app"] #dialer label, #callView[data-mode="app"] #dialer button.primary { display: none; }
+  .about { text-align: center; color: var(--soft); font-size: .8rem; margin: .35rem 0 .9rem; }
+  .about a { color: inherit; }
   .knows { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem; margin: .9rem 0 0; padding: 0; }
   .knows li { font-size: .75rem; color: var(--soft); border: 1px solid var(--line); border-radius: 99px; padding: .15rem .65rem; }
   .steps { list-style: none; counter-reset: step; margin: 0 0 1.1rem; padding: 0; display: grid; gap: .6rem; }
@@ -222,6 +235,8 @@
       <h2>Book a cab by just talking</h2>
       <p>Register your parent once. Then they just call a number.<br>తెలుగు · हिन्दी · தமிழ் · ಕನ್ನಡ · English and more</p>
     </div>
+    <button class="primary" type="button" id="demo" style="width:100%;margin-bottom:.35rem">Try the demo, no sign-up</button>
+    <p class="about">Two made-up grandparents, in English and Hindi.</p>
     <ol id="steps" hidden class="steps" aria-label="How it works">
       <li><b>You register them.</b> Create a family account and add your parent's phone number, language and home.</li>
       <li><b>You share one number.</b> We show it after you sign in. Save it on their phone.</li>
@@ -240,6 +255,10 @@
       <li>&ldquo;The doctor from last week&rdquo;</li>
       <li>&ldquo;My knees hurt&rdquo; &rarr; suggests a clinic</li>
     </ul>
+    <p class="about">Built on Sarvam: 105B, Saaras, Bulbul, Mayura and Voice Agents.<br>
+      <a href="https://youtu.be/2X8G_ZxqHtU" target="_blank" rel="noopener">Watch the 2 minute demo</a> &middot;
+      <a href="https://youtu.be/kiYcex4mGZA?t=203" target="_blank" rel="noopener">A full phone call</a> &middot;
+      <a href="https://github.com/psahithireddy/sarvam-voice-cab" target="_blank" rel="noopener">Code on GitHub</a></p>
     <svg id="scene" viewBox="0 0 360 118" role="img" aria-label="Grandparents call for a cab, get in, and ride to the hospital">
       <g transform="translate(360 0) scale(-1 1)">
       <g class="scenery">
@@ -286,6 +305,12 @@
     </nav>
 
     <section id="callView">
+      <div id="choose">
+        <button class="primary" type="button" id="goApp">Try a call in the app</button>
+        <button class="primary" type="button" id="goReal">Try a real phone call</button>
+        <p class="about">For this demo, home addresses are already set: Koramangala, Bengaluru.</p>
+      </div>
+      <button class="link" type="button" id="back">&larr; Back</button>
       <p id="line"></p>
       <form id="dialer" class="card">
         <h2>Who is calling?</h2>
@@ -299,6 +324,7 @@
           <div class="who"><span class="avatar" id="face"></span><span><b id="who"></b><small>Recognised by phone number</small></span></div>
           <button id="hangup">Hang up</button>
         </div>
+        <p id="cue" hidden></p>
         <div id="log" aria-live="polite"></div>
         <div class="dock">
           <div id="booked" role="status" hidden><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span><b id="bookedTitle"></b><span id="trip"></span></span></div>
@@ -312,6 +338,14 @@
           </div>
         </div>
       </div>
+      <form id="mine" class="card" hidden>
+        <h2>Try a real phone call</h2>
+        <p>Add your number, then ring our line from that phone.</p>
+        <label>Call as <select id="minePerson"></select></label>
+        <label>Your mobile number <input id="mineNumber" type="tel" inputmode="tel" autocomplete="tel" required></label>
+        <button class="primary">Add my number</button>
+        <p id="mineDone" role="status"></p>
+      </form>
     </section>
 
     <section id="familyView" hidden>
@@ -480,10 +514,23 @@ function drawLine(number) {
   icon("phone", call); el("span", "Place real call", call);
 }
 
+// Demo visitors have made-up grandparents; this puts the visitor's own phone on one of them.
+function drawMine() {
+  const demo = !!family && String(family.id).startsWith("demo-") && !!family.line;
+  $("mine").hidden = !demo;
+  const visitor = !!family && String(family.id).startsWith("demo-");
+  if (visitor) $("callView").dataset.mode = "choose"; else delete $("callView").dataset.mode;
+  $("goReal").hidden = !demo;
+  if (!demo) return;
+  $("minePerson").textContent = ""; $("mineDone").textContent = "";
+  for (const p of family.parents) el("option", `${p.name} · ${languageName(p.language)}`, $("minePerson")).value = p.pid;
+}
+
 function show(overview) {
   clearInterval(refresh);
   document.querySelectorAll("dialog[open]").forEach(d => d.close());
   family = overview; historyOf = null;
+  drawMine();
   $("search").value = "";
   endCall();
   $("auth").hidden = !!overview; $("app").hidden = !overview; $("out").hidden = !overview;
@@ -906,7 +953,7 @@ async function findHome() {
     if (placed) hint = "The map doesn't know those words, so your pin stays where it is. ";
     else {
       error.textContent = e.message;
-      spot = spot || [17.385, 78.4867]; zoom = 11; picked = false;  // Hyderabad, to start pointing from
+      spot = spot || [12.9352, 77.6245]; zoom = 11; picked = false;  // Koramangala, to start pointing from
     }
   }
   $("pinHint").firstChild.textContent = hint;
@@ -922,6 +969,7 @@ function edit(p) {
   editing = p ? p.pid : null;
   $("parentForm").reset();
   $("formTitle").textContent = p ? `Edit ${p.name}` : "Add a parent";
+  if (!p) { $("language").value = "en-IN"; $("address").value = "Koramangala, Bengaluru"; }  // demo defaults
   if (p) {
     $("pname").value = p.name; $("relation").value = p.relation; $("notes").value = p.notes;
     $("language").value = p.language; $("address").value = p.address;
@@ -995,6 +1043,33 @@ $("auth").onsubmit = async e => {
   $("submit").disabled = false;
 };
 
+$("mine").onsubmit = async e => {
+  e.preventDefault();
+  $("mineDone").textContent = "Please wait…";
+  try {
+    await post("/demo/phone", JSON.stringify({ pid: $("minePerson").value, number: $("mineNumber").value }));
+    const dial = family.line.replace(/[^+\d]/g, "").replace(/^\+91/, "0");
+    $("mineDone").textContent = "Done. Now ring from that phone: ";
+    el("a", dial, $("mineDone")).href = `tel:${dial}`;
+  } catch (err) { $("mineDone").textContent = err.message; }
+};
+
+$("goApp").onclick = () => { $("callView").dataset.mode = "app"; };
+$("goReal").onclick = () => { $("callView").dataset.mode = "real"; };
+$("back").onclick = () => { endCall(); $("status").textContent = ""; $("callView").dataset.mode = "choose"; };
+
+$("demo").onclick = async () => {
+  $("demo").disabled = true;
+  $("status").textContent = "Please wait…";
+  try {
+    show(await post("/demo", "{}"));
+    tab("call");
+    $("status").textContent = "";
+  }
+  catch (err) { $("status").textContent = err.message; }
+  $("demo").disabled = false;
+};
+
 $("out").onclick = async () => {
   show(null);
   await post("/logout").catch(() => {});
@@ -1031,6 +1106,12 @@ $("search").oninput = filterParents;
 document.querySelectorAll("dialog .cancel").forEach(b => b.onclick = () => b.closest("dialog").close());
 
 // Recognise the caller, then the assistant speaks first.
+const CUES = {
+  "te-IN": "“మొన్న వెళ్ళిన డాక్టర్ దగ్గరికి” (the doctor from the other day). Say అవును to confirm.",
+  "hi-IN": "“मेरी आँखों में दर्द है” (my eyes hurt). Say हाँ to confirm.",
+  "en-IN": "“Take me to Truffles in Indiranagar.” Say yes to confirm.",
+};
+
 $("dialer").onsubmit = async e => {
   e.preventDefault();
   endCall();
@@ -1043,6 +1124,10 @@ $("dialer").onsubmit = async e => {
     $("again").lastChild.textContent = words.again;
     $("call").lastChild.textContent = words.restart;
     $("dialer").hidden = true; $("talking").hidden = false;
+    // In the demo the visitor plays the grandparent, so say what they can say.
+    const line = String(family.id).startsWith("demo-") && CUES[caller.language];
+    $("cue").hidden = !line;
+    if (line) $("cue").textContent = `You are ${caller.name} now. Speak after the greeting, for example: ${line}`;
     send("/start");
   } catch (err) {
     if (err.status === 401) show(null);

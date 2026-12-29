@@ -13,6 +13,8 @@ import os
 import re
 import secrets
 import threading
+import time
+import urllib.request
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -118,6 +120,49 @@ class Allowance:
             return True
 
 
+# A ready-made family for trying the app without signing up. The people and numbers are made up.
+DEMO_PEOPLE = (("Nani", "Grandmother", "hi-IN"),
+               ("Joseph", "Grandfather", "en-IN"))
+DEMO_HOME = {"address": "Koramangala, Bengaluru", "pin": [12.9352, 77.6245]}
+DEMO_DOCTOR = {"id": "doctor", "name": "St. John's Medical College Hospital", "landmark": "Sarjapur Road",
+               "lat": 12.9293, "lon": 77.6190, "category": "hospital"}
+MAX_DEMOS = 300  # families made this way since the server started
+
+
+def demo_family(accounts):
+    """A fresh family for one visitor, so nobody sees what another visitor did."""
+    family = accounts.register("demo-" + secrets.token_hex(6), secrets.token_urlsafe(24), "Demo")
+    last_week = str(dt.datetime.now() - dt.timedelta(days=6))
+    for name, relation, language in DEMO_PEOPLE:
+        while True:
+            number = "90000%05d" % secrets.randbelow(100000)
+            if not accounts.caller(family, number):
+                try:
+                    pid = accounts.save_parent(family, dict(DEMO_HOME, name=name, relation=relation,
+                                                            language=language, phones=[number]))
+                    break
+                except ValueError as error:  # the number belongs to another family
+                    if "already registered" not in str(error):
+                        raise
+        store = accounts.store(pid)
+        store.add_place(dict(DEMO_DOCTOR))
+        visit = secrets.token_hex(16)
+        store.run("INSERT INTO bookings VALUES(?,?,?)", visit, "Ride booked.", last_week)
+        store.run("INSERT INTO rides VALUES(?,?,?,?,?,?)", visit, "home", DEMO_DOCTOR["id"], 1, "auto", last_week)
+        store.db.close()
+    return family
+
+
+def keep_awake(host, every=600):
+    """The free host sleeps after 15 idle minutes, losing accounts and answering slowly. Visit ourselves."""
+    while True:
+        time.sleep(every)
+        try:
+            urllib.request.urlopen("https://{}/".format(host), timeout=30).close()
+        except OSError as error:
+            print("Keep-awake ping failed:", type(error).__name__)
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 60  # drop a connection that stops sending
 
@@ -168,7 +213,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, b"{}")
         body = self.rfile.read(size)
         try:
-            if self.path in ("/register", "/login"):
+            if self.path in ("/register", "/login", "/demo"):
                 with self.server.lock:
                     return self.sign_in(json.loads(body))
             if self.path == "/logout":
@@ -236,6 +281,17 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/parent/delete":
             accounts.delete_parent(family, form.get("pid"))
             signed["call"] = None
+        elif self.path == "/demo/phone" and family.startswith("demo-"):
+            number, pid = phone(form.get("number")), accounts.owns(family, form.get("pid"))
+            if len(number) != 10:
+                raise ValueError("Enter your 10-digit mobile number.")
+            # An earlier demo visit may still hold this number. Family accounts keep theirs.
+            accounts.run("DELETE FROM phones WHERE number=? AND pid IN "
+                         "(SELECT pid FROM parents WHERE family LIKE 'demo-%')", number)
+            if accounts.run("SELECT 1 FROM phones WHERE number=?", number):
+                raise ValueError("That number is already registered to a family account.")
+            accounts.run("INSERT INTO phones VALUES(?,?)", number, pid)
+            signed["call"] = None
         elif self.path == "/watcher/save":
             accounts.save_watcher(family, form)
         elif self.path == "/watcher/delete":
@@ -265,10 +321,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def sign_in(self, form):
         accounts, user, password = self.server.accounts, str(form.get("id", "")), str(form.get("password", ""))
-        if self.path == "/register":
+        if self.path == "/demo":
+            if self.server.demos >= MAX_DEMOS:
+                raise ValueError("The demo is full for now. Please create a family account instead.")
+            self.server.demos += 1
+            family = demo_family(accounts)
+        elif self.path == "/register":
             name = str(form.get("name", "")).strip()
             if not name:
                 raise ValueError("Enter your name.")
+            if user.strip().lower().startswith("demo-"):  # kept for the throwaway demo families
+                raise ValueError("IDs starting with demo- are reserved. Choose another.")
             family = accounts.register(user, password, name)
         else:
             family = accounts.login(user, password)
@@ -283,6 +346,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(sarvam, accounts, port=PORT, public=None, allowance=None, token=None, phone_allowance=None, line="", maps=""):
     server = ThreadingHTTPServer(("0.0.0.0" if public else "127.0.0.1", port), Handler)
     server.sarvam, server.accounts, server.sessions = sarvam, accounts, {}
+    server.demos = 0
     server.public, server.allowance, server.lock = public, allowance, threading.RLock()
     # Real phone calls, sharing these accounts. Off unless the voice agent's secret is set.
     server.token, server.phone_allowance = token, phone_allowance
@@ -302,6 +366,8 @@ def main():
     token = os.environ.get("AGENT_TOKEN") if public else None
     server = serve(Voice(), Accounts(), port, public, allowance, token, calls,
                    env_key("CAB_PHONE_NUMBER") or "", env_key("GOOGLE_MAPS_BROWSER_KEY") or "")
+    if public:
+        threading.Thread(target=keep_awake, args=(public,), daemon=True).start()
     print("Open " + ("https://" + public if public else "http://localhost:%d" % port))
     server.serve_forever()
 
